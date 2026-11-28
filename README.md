@@ -44,10 +44,13 @@ Each turn:
    - **Surprise bills** (about one turn in four) — car repairs, medical bills and more. Owning a home, a boat or having
      kids brings its own kinds of bills. Pay cash or put them on a credit card.
    - **Downsizing** — no paycheck for 1–6 turns (networking shortens it). **Promotions**, smaller permanent **raises**, bonuses, side gigs, lifestyle creep and more.
+   - **Entrepreneurship classes** — an invitation to the next class in order (workshop → certificate → accelerator).
    - **Networking** — a one-time conference fee or a monthly club subscription makes raises, promotions and side gigs more likely and shortens job searches.
    - **Relationships** — meet someone and date (about 5% of dating months end in a breakup, more if you keep putting off marriage),
      get married (pay cash for the wedding, finance it, or keep it simple), have children (married couples are asked often), or divorce.
    - **Startup results** — a pop-up tells you when a startup you backed succeeds or fails.
+   - **Business launches and cash crunches** — a business you started from scratch opens and either never gets going,
+     struggles, does OK or takes off. In its first couple of years it can hit a cash crunch: put in more money or close it.
    - **Charity** — donate 10% of your monthly income for 3 turns of good karma (better deals, more good luck, fewer layoffs).
      If you've been laid off, it's still 10% of your usual salary.
    - **Buyer offers** for your properties and businesses, repairs, vacancies and expansion opportunities.
@@ -61,9 +64,9 @@ are instant, and your payday screen shows what each one did since your last turn
 
 | Level | Personality | How it plays |
 |---|---|---|
-| Easy | The Spender | Thin savings, luxuries on the credit card, chases hot tips and panic-sells (more in fearful markets, chasing more in greedy ones), finances a big wedding, rarely buys deals. |
-| Normal | The Steady Saver | Buys deals with solid cashflow, pays off debt above 10% APR, keeps extra cash in an index fund and 12-month CDs. |
-| Hard | The Investor | Pays off debt above 7% APR, sells stocks or borrows to fund strong deals, trims a pricey lifestyle, invests spare cash in dividend stocks. |
+| Easy | The Spender | Thin savings, luxuries on the credit card, chases hot tips and panic-sells (more in fearful markets, chasing more in greedy ones), finances a big wedding, rarely buys deals — but loves starting a business, and keeps pouring money into it when it struggles. |
+| Normal | The Steady Saver | Buys deals with solid cashflow, pays off debt above 10% APR, keeps extra cash in an index fund and 12-month CDs. Takes the business workshop, and starts a business only with a small slice of its money. |
+| Hard | The Investor | Pays off debt above 7% APR, sells stocks or borrows to fund strong deals, trims a pricey lifestyle, invests spare cash in dividend stocks. Takes more classes once it runs a business it started, and rescues a business in a cash crunch only if it normally earns its keep. |
 
 In all-bot test games, Hard wins about two-thirds of three-way races against Normal and Easy. If every person
 has finished, you can let the bots race for the remaining places or end the game.
@@ -80,9 +83,32 @@ players by progress, and the freedom goal can be set to 1.5× or 3× for shorter
   Kryptonix (crypto) and a penny stock that can go bankrupt.
 - **Real estate**: condos, houses, mobile homes, duplexes, triplexes/fourplexes, 8–48-unit apartment complexes,
   vacation rentals, fixer-uppers (renovate, then the value jumps), commercial buildings and land.
-- **Businesses**: vending and ATM routes, e-commerce, lawn care, food trucks, coffee shops, billboards,
-  partnerships, laundromats, car washes, franchises and daycares — some take a few turns to launch before their
-  real profit is revealed. Plus startup investments, side projects, lending notes and collectibles.
+- **Businesses to buy**: vending and ATM routes, lawn care, billboards, partnerships, laundromats, car washes,
+  franchises and daycares. They come with customers and a known profit. Plus startup investments, side projects,
+  lending notes and collectibles.
+- **Businesses to start from scratch** (deals marked *Start a business*): online stores, cleaning and grooming
+  companies, software and app studios, food trucks, coffee shops, boutiques and restaurants. They're cheaper than buying
+  an established business but far riskier, and nobody knows how one will do until it opens:
+
+  | When it opens | No training | All 3 classes |
+  |---|---|---|
+  | 💥 Never gets going (closes right away) | 35% | ~22% |
+  | 😬 Struggles | 40% | ~31% |
+  | 🙂 Does OK | 19% | ~34% |
+  | 🚀 Takes off (profit well above the usual range) | 6% | ~13% |
+
+  After it opens, a young business can hit a **cash crunch** any month. The risk is highest in its first two years and
+  in recessions, and lower for skilled founders. Some blows close it outright; otherwise you choose whether to put more
+  money in (each rescue makes the next blow likelier to be fatal) or close it, sell the equipment for 5–20% of what went
+  in, and still owe any loan. Without training, about half of new businesses close within a year and about three in four
+  within three years. That's tougher than the U.S. average (about 1 in 5 in year one, half within five years); with all
+  three classes, the odds come close to that average.
+- **Entrepreneurship classes** arrive as pop-up invitations, always the next class in order: first a Small-Business
+  Basics Workshop ($300, 1 turn), then once you've finished it an Entrepreneurship Certificate ($2,500, 4 turns), then a
+  Founder Accelerator ($9,000, 6 turns). An invitation comes about one turn in 12 at first and more often as your founder
+  skill grows (about one in 5 with skill 3); none come while you're enrolled. Each class you finish adds a point of founder skill (progress is shown
+  in the Portfolio tab). Up to one more point comes from experience: running a business through its first year, and a little from each
+  failure.
 - **26 jobs** (barista to doctor), 4 lifestyles, and starting debts across credit cards, auto, student,
   personal, medical, buy-now-pay-later and boat loans. Everyone starts out renting.
 - **Student loans by degree**: every job that needs a college degree (teacher, nurse, accountant, engineer,
@@ -118,8 +144,8 @@ players by progress, and the freedom goal can be set to 1.5× or 3× for shorter
   with each debt payment split into interest and principal), balance sheet, key ratios (savings rate, debt-to-income,
   housing cost, emergency fund) and income vs. expenses over time.
 - **Money coach**: tips based on *your* numbers (expensive debt, emergency fund, concentration risk, idle cash…).
-- **Learn tab**: 25 core ideas (compound growth, leverage, volatility, diversification, bonds and rates, CDs,
-  fear & greed, financial statements…) with your own numbers plugged in, each linking to the
+- **Learn tab**: 26 core ideas (compound growth, leverage, volatility, diversification, bonds and rates, CDs,
+  fear & greed, financial statements, starting a business…) with your own numbers plugged in, each linking to the
   **in-depth guide** (`learn.html`): step-by-step lessons, worked examples, debt/compound-growth/CD calculators
   and a searchable glossary. It opens in a new tab so the game stays put.
 - **End-of-game report card**: interest paid, luxury spending, donations, passive income earned.

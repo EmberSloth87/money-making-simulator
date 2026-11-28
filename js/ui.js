@@ -601,6 +601,8 @@
       if (c.type === 'charity' && ch.id === 'donate' && p.cash < c.data.amount) { disabled = true; why = 'Not enough cash'; }
       if (c.type === 'refi' && ch.id === 'accept' && p.cash < c.data.fee) { disabled = true; why = 'Not enough cash'; }
       if (c.type === 'expand' && ch.id === 'invest' && p.cash < c.data.cost) { disabled = true; why = 'Not enough cash'; }
+      if (c.type === 'course' && ch.id === 'enroll' && p.cash < c.data.cost) { disabled = true; why = 'Not enough cash for the tuition'; }
+      if (c.type === 'crisis' && ch.id === 'rescue' && p.cash < c.data.cost) { disabled = true; why = 'Not enough cash — sell something or borrow from the bank first'; }
       if (c.type === 'deal' && ch.id === 'buy' && p.cash < c.deal.cash) { disabled = true; why = 'Not enough cash'; }
       if (c.type === 'conference' && ch.id === 'attend' && p.cash < c.data.cost) { disabled = true; why = 'Not enough cash'; }
       if (c.type === 'club' && ch.id === 'join' && p.cash < c.data.joinFee) { disabled = true; why = 'Not enough cash for the joining fee'; }
@@ -630,12 +632,20 @@
       </div></div>`;
   }
 
-  const CAT_LABELS = { realestate: 'Real estate', business: 'Business', side: 'Side project', startup: 'Startup investment', lending: 'Lending', collectible: 'Collectible' };
-  function dealCategory(d) { return d.cat === 'business' && d.kind === 'side' ? CAT_LABELS.side : CAT_LABELS[d.cat]; }
+  const CAT_LABELS = { realestate: 'Real estate', business: 'Business', founded: 'Start a business', side: 'Side project', startup: 'Startup investment', lending: 'Lending', collectible: 'Collectible' };
+  function dealCategory(d) { return d.cat === 'business' && d.kind === 'side' ? CAT_LABELS.side : d.founded ? CAT_LABELS.founded : CAT_LABELS[d.cat]; }
 
   function kv(label, value, cls, help) {
     return `<div class="kv ${cls || ''}"><span>${label}${help ? ' ' + tip(help) : ''}</span><b>${value}</b></div>`;
   }
+
+  /** Launch odds for a business started from scratch at the player's founder skill (optionally vs. another skill level). */
+  function ventureOddsHtml(p, compareSkill) {
+    const now = C.ventureOdds(p);
+    const next = compareSkill != null ? C.ventureOdds(p, compareSkill) : null;
+    return `<div class="metrics">${now.map((t, i) => `<div class="metric ${t.id === 'flop' || t.id === 'struggle' ? 'bad' : 'good'}"><span>${t.icon} ${esc(t.label)}</span><b>${pct(t.p, 0)}${next ? ` <span class="muted small">→ ${pct(next[i].p, 0)}</span>` : ''}</b></div>`).join('')}</div>`;
+  }
+  const skillText = (p) => `${(Math.round(C.founderSkill(p) * 10) / 10).toString()}/${D.COURSES.length + 1}`;
 
   function dealBody(d, p) {
     const s = C.summarize(S, p);
@@ -657,9 +667,10 @@
         rows += kv('Monthly profit', `${money(d.base)}/mo`);
         if (d.loan) rows += kv('Cashflow after loan', signed(d.cashflow), toneOf(d.cashflow) + ' strong');
       } else {
-        rows += kv(d.kind === 'side' ? 'Possible income' : 'Projected profit', `${signed(d.range[0])} to ${signed(d.range[1])}/mo`, '', 'Unknown until it launches. The real number is revealed after the ramp-up.');
+        rows += kv(d.kind === 'side' ? 'Possible income' : 'Projected profit', `${signed(d.range[0])} to ${signed(d.range[1])}/mo`, '', d.founded ? 'Unknown until it opens. The top of the range is a rare hit; many new businesses never earn anything.' : 'Unknown until it launches. The real number is revealed after the ramp-up.');
       }
       rows += kv('Risk', esc(d.risk));
+      if (d.founded) rows += kv('Your founder skill', skillText(p), '', 'One point for each entrepreneurship class you finish (3 in all), plus up to 1 point of experience from running businesses. Higher skill means better launch odds and fewer crises.');
     } else if (d.cat === 'startup') {
       rows += kv('Investment', money(d.cost)) + kv('Monthly income', '$0') + kv('Resolves in', `~${plural(d.months, 'turn')}`);
     } else if (d.cat === 'lending') {
@@ -675,8 +686,10 @@
       const newPassive = s.passive + d.cashflow;
       impact = `<div class="impact">If you buy: passive income ${money(s.passive)} → <b>${money(newPassive)}</b>/mo · freedom meter ${pct(s.progress, 0)} → <b>${pct(s.target > 0 ? Math.max(0, newPassive) / s.target : 0, 0)}</b> · cash left ${money(p.cash - d.cash)}</div>`;
     }
+    const odds = d.founded ? `<div class="small muted">Your odds when it opens ${tip('Based on your founder skill. Entrepreneurship classes (offered as pop-ups) and experience shift these odds toward the good outcomes.')}</div>${ventureOddsHtml(p)}` : '';
     return `<div class="deal-meta"><span class="tag">${esc(dealCategory(d))}</span><span class="tag">${esc(d.size)} deal</span><span class="verdict ${an.verdict.tone}">${esc(an.verdict.label)}</span></div>
       <div class="kv-grid">${rows}</div>
+      ${odds}
       ${metrics ? `<div class="metrics">${metrics}</div>` : ''}
       ${d.note ? `<div class="note">ℹ️ ${esc(d.note)}</div>` : ''}
       ${impact}`;
@@ -1042,8 +1055,12 @@
     const bizs = p.businesses.filter((b) => b.kind !== 'startup').map((b) => {
       const cf = C.businessCashflow(b);
       const sale = C.businessSale(b);
-      const status = b.rampLeft > 0 ? `🚧 Launching · ${plural(b.rampLeft, 'turn')}` : `Performance ${Math.round(b.performance * 100)}% ${tip('100% = normal. Business income drifts up and down from month to month.')}`;
-      return `<tr><td><b>${esc(b.icon)} ${esc(b.name)}</b><br><span class="muted small">${b.kind === 'side' ? 'Side project' : 'Business'} · risk ${esc(b.risk || '—')}</span></td>
+      const tier = b.founded && b.tier ? D.VENTURE_TIERS.find((t) => t.id === b.tier) : null;
+      let status = b.rampLeft > 0 ? `🚧 ${b.founded ? 'Opening' : 'Launching'} · ${plural(b.rampLeft, 'turn')}` : `Performance ${Math.round(b.performance * 100)}% ${tip('100% = normal. Business income drifts up and down from month to month.')}`;
+      if (tier && !b.rampLeft) status = `<span class="badge-pill ${tier.id === 'struggle' ? 'bad' : 'good'}">${tier.icon} ${esc(tier.label)}</span> <span class="muted small">open ${plural(b.monthsOpen || 0, 'month')}</span><br>${status}`;
+      if (b.crisis) status = `<span class="badge-pill bad">🆘 Cash crunch</span><br>${status}`;
+      const kind = b.kind === 'side' ? 'Side project' : b.founded ? 'Self-started business' : 'Business';
+      return `<tr><td><b>${esc(b.icon)} ${esc(b.name)}</b><br><span class="muted small">${kind} · risk ${esc(b.risk || '—')}</span></td>
         <td>${status}</td><td class="num">${money(C.businessProfit(b))}</td><td class="num">${b.loan ? `−${money(b.loan.payment)}` : '—'}</td>
         <td class="num ${toneOf(cf)}"><b>${signed(cf)}</b></td><td class="num">${money(sale.value)}</td>
         <td>${canAct ? `<button class="btn sm" data-action="sell-asset" data-kind="business" data-id="${b.id}">Sell · net ${money(sale.net)}</button>` : ''}</td></tr>`;
@@ -1075,11 +1092,36 @@
       ${empty ? '<div class="card"><p class="muted">You don\'t own any real estate, businesses or other investments yet. Deals appear at random at the start of turns — watch the <b>This Month</b> tab. Stocks are always available in the <b>Stocks</b> tab.</p></div>' : ''}
       ${table('🏘️ Real estate', ['Property', 'Value', 'Mortgage', 'Equity ' + tip('Value minus what you still owe — the part you actually own.'), 'Rent', 'Expenses', 'Cashflow', ''], props)}
       ${table('🏪 Businesses & side projects', ['Business', 'Status', 'Profit', 'Loan', 'Cashflow', 'Value ' + tip('Roughly 2.5 years of profit for businesses (1.5 for side projects).'), ''], bizs)}
+      ${renderFounder(p)}
       ${table('🚀 Startup investments', ['Company', 'Invested', 'Outcome in', ''], startups)}
       ${table('📜 Lending notes', ['Note', 'Principal', 'Rate', 'Interest', 'Matures in', ''], notes)}
       ${table('💎 Collectibles', ['Item', 'Paid', 'Est. value', 'Upkeep', ''], coll)}
       ${(p.cds || []).length ? `<div class="card"><h3>🏦 CDs</h3><p>You have ${plural(p.cds.length, 'CD')} worth <b>${money(s.cdValue)}</b>, paying <b>${money(s.cdInterest)}/mo</b> in interest. <button class="btn sm ghost" data-action="tab" data-tab="savings">Manage in Savings &amp; CDs →</button></p></div>` : ''}
       <p class="small muted">Want every dollar in and out on one page? See the <button class="linkish" data-action="tab" data-tab="financials">🧾 Financials</button> tab.</p>`;
+  }
+
+  /** Entrepreneurship classes and founder skill. */
+  function renderFounder(p) {
+    const f = p.founder;
+    const next = C.nextCourse(p);
+    const steps = D.COURSES.map((c) => {
+      const state = f.level >= c.level ? '✅' : f.course && f.course.level === c.level ? '⏳' : '⬜';
+      return `<li>${state} <b>${esc(c.icon)} ${esc(c.name)}</b> — ${money(c.cost)}, ${plural(c.turns, 'turn')}. <span class="muted">${esc(c.desc)}</span></li>`;
+    }).join('');
+    const xp = Math.min(1, f.xp);
+    const history = f.launched ? `You've opened ${f.launched} ${f.launched === 1 ? 'business' : 'businesses'} from scratch: ${f.closed} closed and ${f.firstYears} made it through a first year.` : 'You haven\'t started a business from scratch yet.';
+    let action;
+    if (f.course) action = `⏳ You're taking the <b>${esc(f.course.name)}</b>: ${plural(f.course.turnsLeft, 'turn')} to go.`;
+    else if (next) action = `📬 Classes are offered in order. Watch for an invitation to the <b>${esc(next.icon)} ${esc(next.name)}</b> (${money(next.cost)}) — it pops up at random, more often as your founder skill grows.`;
+    else action = '🎓 You\'ve finished every class.';
+    const compare = next && !f.course ? C.founderSkill(p) + 1 : null;
+    return `<div class="card"><h3>🧑‍💼 Entrepreneurship ${tip('Founder skill only affects businesses you start from scratch (the ones marked "Start a business"). Businesses you buy already have customers and a track record.')}</h3>
+      <p>Founder skill: <b>${skillText(p)}</b> — ${f.level} of ${D.COURSES.length} classes finished, plus ${Math.round(xp * 100) / 100} of 1 point of experience. ${esc(history)}</p>
+      <ol class="course-list">${steps}</ol>
+      <div class="small muted">Launch odds for a business you start from scratch${compare != null ? ' — now → after the next class' : ''}:</div>
+      ${ventureOddsHtml(p, compare)}
+      <p>${action}</p>
+      <div class="lesson">💡 Most new businesses fail because too few customers want what they sell at a price that covers the costs. Training doesn't guarantee success, but planning, testing an idea cheaply first, and knowing your numbers improve the odds. Experience helps too: running a business that lasts a year teaches more than any class.</div></div>`;
   }
 
   // ---------------------------------------------------------------- Financials
@@ -1156,7 +1198,9 @@
       ...(st2.cdPenalties ? [['CD early-withdrawal penalties', money(st2.cdPenalties), 'neg']] : []),
       ...(st2.weddingSpent ? [['Spent on the wedding', money(st2.weddingSpent)]] : []),
       ...(st2.datingSpent ? [['Spent on dates', money(st2.datingSpent)]] : []),
-      ...(st2.networkingSpent ? [['Spent on networking', money(st2.networkingSpent)]] : [])
+      ...(st2.networkingSpent ? [['Spent on networking', money(st2.networkingSpent)]] : []),
+      ...(st2.educationSpent ? [['Spent on entrepreneurship classes', money(st2.educationSpent)]] : []),
+      ...(st2.rescueSpent ? [['Put into businesses to survive cash crunches', money(st2.rescueSpent)]] : [])
     ];
 
     return `<div class="card"><div class="card-head"><h3>🧾 Financial statements</h3><span class="muted small">${esc(p.emoji)} ${esc(p.name)} · month ${S.round} · monthly figures at today's prices</span></div>
@@ -1475,6 +1519,8 @@
       ['🏗️', 'Good debt vs. bad debt', '"Good" debt buys something that earns more than the debt costs — like a rental whose rent covers its mortgage with money left over. "Bad" debt buys things that lose value, like vacations and gadgets on a credit card.', `So far you've paid ${money(p.stats.interestPaid)} of interest on personal debts this game.`],
       ['🏠', 'Leverage', 'Using borrowed money to control a bigger asset. Put 10% down on a property and a 10% rise in its value doubles your money — but a 10% fall wipes it out. Leverage magnifies both directions.', ''],
       ['📐', 'Judging a deal', '<b>Cash-on-cash return</b> = yearly cashflow ÷ cash invested. <b>Cap rate</b> = yearly (rent − expenses) ÷ price. <b>1% rule:</b> monthly rent should be ≥ 1% of the price. <b>Payback period</b> = months to earn your cash back.', 'Every deal shows these numbers — hover the ? icons for explanations.'],
+      ['🧑‍💼', 'Starting a business', 'About 1 in 5 new U.S. businesses close in their first year and about half within five. Starting from scratch is cheaper than buying an established business, but nobody knows whether customers will come until it opens. When a struggling business needs more cash, ignore the <b>sunk cost</b>: ask only whether the new money will earn more from here on.',
+        (() => { const flop = C.ventureOdds(p)[0].p; return `With founder skill ${skillText(p)}, a business you start has about a ${pct(flop, 0)} chance of never getting going.${p.founder.launched ? ` You've opened ${p.founder.launched} and closed ${p.founder.closed}.` : ''} Entrepreneurship classes are offered as pop-ups, one after another.`; })()],
       ['🎢', 'Volatility & risk', 'Volatility measures how much a price swings. Investments with higher expected returns usually come with bigger swings; you are paid for taking risk, not guaranteed.', `Over the last two years: ${sec.tbnd.name} ±${pct(M.annualVol(sec.tbnd), 0)}/yr, ${sec.idx.name} ±${pct(M.annualVol(sec.idx), 0)}/yr, ${sec.kryx.name} ±${pct(M.annualVol(sec.kryx), 0)}/yr.`],
       ['🧺', 'Diversification', 'Owning many different investments so no single disaster can sink you. Combining assets that don\'t move together smooths out the ride.', `Over the last two years, gold's monthly moves had a correlation of ${corr.toFixed(2)} with the index fund (1 = always together, 0 = unrelated, −1 = opposite).`],
       ['🗽', 'Index funds', 'An index fund owns a slice of hundreds of companies at once with very low fees. Over long periods, most professional stock-pickers fail to beat a simple index fund.', ''],
@@ -1494,7 +1540,7 @@
     ];
     const anchors = {
       'Financial freedom': 'freedom', 'Cashflow': 'cashflow', 'Financial statements': 'statements', 'Assets vs. liabilities': 'assets', 'Compound growth': 'compound',
-      'Interest & APR': 'interest', 'Good debt vs. bad debt': 'good-debt', 'Leverage': 'leverage', 'Judging a deal': 'deals', 'Volatility & risk': 'volatility',
+      'Interest & APR': 'interest', 'Good debt vs. bad debt': 'good-debt', 'Leverage': 'leverage', 'Judging a deal': 'deals', 'Starting a business': 'starting-a-business', 'Volatility & risk': 'volatility',
       'Diversification': 'diversification', 'Index funds': 'index-funds', 'Dividends & yield': 'dividends', 'Interest rates & bonds': 'bonds', 'CDs & safe savings': 'cds',
       'Emergency fund': 'emergency-fund', 'Lifestyle creep': 'lifestyle-creep', 'Fear & greed': 'fear-greed', 'Economic cycles': 'cycles', 'Options': 'options',
       'Short selling': 'shorting', 'Rent vs. buy': 'rent-vs-buy', 'Your earning power': 'earning-power', 'Money & relationships': 'relationships', 'Speculation vs. investing': 'speculation'
@@ -1652,6 +1698,7 @@
       ${kv('Interest paid on debts', money(p.stats.interestPaid))}${kv('Spent on luxuries', money(p.stats.luxurySpent))}${kv('Donated to charity', money(p.stats.donated))}
       ${kv('Deals bought', String(p.stats.deals))}${kv('Times downsized', String(p.stats.timesDownsized))}${kv('Promotions', String(p.stats.promotions))}${kv('Raises', String(p.stats.raises || 0))}
       ${p.stats.networkingSpent ? kv('Spent on networking', money(p.stats.networkingSpent)) : ''}${p.stats.weddingSpent ? kv('Spent on the wedding', money(p.stats.weddingSpent)) : ''}${p.stats.datingSpent ? kv('Spent on dates', money(p.stats.datingSpent)) : ''}
+      ${p.founder && p.founder.launched ? kv('Businesses started', `${p.founder.launched} opened · ${p.founder.closed} closed`) : ''}${p.stats.educationSpent ? kv('Spent on classes', money(p.stats.educationSpent)) : ''}
       ${kv('Relationship', p.relationship.status === 'married' ? `Married to ${esc(p.relationship.partner.name)}` : p.relationship.status === 'dating' ? `Dating ${esc(p.relationship.partner.name)}` : 'Single')}${p.children ? kv('Children', String(p.children)) : ''}</div></div>`;
   }
 
@@ -1705,7 +1752,7 @@
         <h3>💰 Ways to make money</h3><ul>
           <li><b>Stocks</b> — 12 fictional investments, from a steady index fund and bonds to big tech, AI, healthcare, a grocery chain, energy, a REIT, gold, crypto and a penny stock. Each has its own volatility, and only dividends count as passive income.</li>
           <li><b>Real estate</b> — condos, houses, duplexes, triplexes and fourplexes, apartment complexes, vacation rentals, fixer-uppers, commercial buildings and land. Most use a mortgage; check the cashflow after all costs.</li>
-          <li><b>Businesses</b> — vending routes, ATMs, food trucks, laundromats, franchises, partnerships and more. Some take a few turns to launch before you see their real profit.</li>
+          <li><b>Businesses</b> — buy an established one (vending and ATM routes, laundromats, car washes, franchises, partnerships…) with a known profit, or <b>start one from scratch</b> (an online store, a food truck, a café, a boutique, a restaurant…). Self-started businesses are cheaper but risky: when one opens it may never get going, struggle, do OK or take off, and in its first couple of years a <b>cash crunch</b> can force you to put in more money or close it. Entrepreneurship classes, offered as pop-ups in order (workshop, then certificate, then accelerator), improve your odds; your progress is in the Portfolio tab.</li>
           <li><b>Side projects, startups, lending notes and collectibles</b> — from cheap lottery tickets to steady interest.</li>
           <li><b>CDs</b> — in the Savings &amp; CDs tab, lock cash up for 3 months to 5 years at a fixed, insured rate. Rates follow the central bank, vary by bank and by term, and change every month. Take the interest monthly (it counts as passive income) or let it compound; cashing out early costs 3–12 months of interest.</li></ul>
         <h3>😨 Fear &amp; Greed</h3><p>Investor mood swings between <b>extreme fear</b> and <b>extreme greed</b> (the index in the top bar, 0–100). Rising prices and exciting news make investors greedy: stocks — crypto and speculative names most of all — get an extra push up and the market calms down, but bubbles and crashes become more likely. Falling prices and scary news make them fearful: stocks get pushed down, bonds and gold get bid up and swings get bigger. Moves driven by mood alone fade over the following months.</p>

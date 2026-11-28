@@ -30,11 +30,12 @@
         note: pr.rehabLeft > 0 ? `renovating, ${pr.rehabLeft} turn${pr.rehabLeft === 1 ? '' : 's'} left` : pr.land ? 'land' : '' });
     }
     for (const b of p.businesses) {
+      if (b.crisis) continue; // its owner has to deal with the cash crunch first
       const value = c.businessValue(b);
       const loan = b.loan ? b.loan.balance : 0;
       out.push({ kind: 'business', id: b.id, icon: b.icon, name: b.name, value, loan, equity: value - loan,
         cashflow: b.kind === 'startup' ? 0 : c.businessCashflow(b),
-        note: b.kind === 'startup' ? `startup stake, outcome in ~${Math.max(0, b.monthsLeft)} turns` : b.rampLeft > 0 ? `launching, ${b.rampLeft} turn${b.rampLeft === 1 ? '' : 's'} left` : b.kind === 'side' ? 'side project' : '' });
+        note: b.kind === 'startup' ? `startup stake, outcome in ~${Math.max(0, b.monthsLeft)} turns` : b.rampLeft > 0 ? `launching, ${b.rampLeft} turn${b.rampLeft === 1 ? '' : 's'} left` : b.kind === 'side' ? 'side project' : b.founded ? 'self-started' : '' });
     }
     for (const n of p.notes) {
       out.push({ kind: 'note', id: n.id, icon: n.icon, name: n.name, value: n.principal, loan: 0, equity: n.principal, cashflow: c.noteIncome(n),

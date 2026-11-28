@@ -92,15 +92,21 @@
     }
     const ramp = t.ramp ? rng.int(t.ramp[0], t.ramp[1]) : 0;
     const known = !ramp;
+    const founded = !!t.founded;
     const base = known ? Math.round(cost * lerp(t.ret, luckyRoll(p, rng))) : null;
-    const range = [Math.round(cost * t.ret[0]), Math.round(cost * t.ret[1])];
+    // A business you start yourself can do far better than the typical range — or never open at all.
+    const top = founded ? t.ret[1] * D().VENTURE_TIERS[D().VENTURE_TIERS.length - 1].ret[1] : t.ret[1];
+    const range = [Math.round(cost * t.ret[0]), Math.round(cost * top)];
     const cash = cost - loan;
+    const turns = `${ramp} turn${ramp > 1 ? 's' : ''}`;
+    let note = ramp ? `Takes ${turns} to get going. Real profit is revealed once it opens.` : '';
+    if (founded) note = `You're starting this from scratch: it takes ${turns} to open, and then you find out whether customers come. Even businesses that open well can hit a cash crunch in their first couple of years.`;
     return {
-      cat: 'business', kind: 'business', template: t.id, icon: t.icon, title: rng.pick(t.names), desc: rng.pick(D().BIZ_STORIES), size,
-      cost, cash, loan, loanRate, loanPayment, base, range, ramp, ret: t.ret, vol: t.vol, risk: t.risk, fail: !!t.fail,
+      cat: 'business', kind: 'business', template: t.id, icon: t.icon, title: rng.pick(t.names), desc: rng.pick(founded ? D().FOUNDER_STORIES : D().BIZ_STORIES), size,
+      cost, cash, loan, loanRate, loanPayment, base, range, ramp, ret: t.ret, vol: t.vol, risk: t.risk, fail: !!t.fail, founded,
       cashflow: known ? base - loanPayment : null,
       roi: known && cash > 0 ? (base - loanPayment) * 12 / cash : null,
-      note: ramp ? `Takes ${ramp} turn${ramp > 1 ? 's' : ''} to get going. Real profit is revealed once it opens.` : ''
+      note
     };
   }
 
@@ -157,6 +163,12 @@
     };
   }
 
+  /** "Open a Corner Coffee Shop" (the deal) → "Corner Coffee Shop" (the business). */
+  function ventureName(title) {
+    const name = title.replace(/^(Start|Launch|Open|Build)\s+(an?\s+)?/i, '');
+    return name.charAt(0).toUpperCase() + name.slice(1);
+  }
+
   /** Buy a deal. Returns { ok, msg }. */
   function purchase(state, p, deal) {
     const c = C();
@@ -179,8 +191,8 @@
         break;
       case 'business':
         p.businesses.push({
-          id, name: deal.title, icon: deal.icon, template: deal.template, kind: deal.kind, invested: deal.cost, cashInvested: deal.cash,
-          base: deal.base, ret: deal.ret, range: deal.range, performance: 1, vol: deal.vol, fail: deal.fail, risk: deal.risk,
+          id, name: deal.founded ? ventureName(deal.title) : deal.title, icon: deal.icon, template: deal.template, kind: deal.kind, invested: deal.cost, cashInvested: deal.cash,
+          base: deal.base, ret: deal.ret, range: deal.range, performance: 1, vol: deal.vol, fail: deal.fail, risk: deal.risk, founded: !!deal.founded,
           rampLeft: deal.ramp, rampCashflow: deal.ramp ? -Math.round(deal.cost * (deal.kind === 'side' ? 0 : 0.005)) : 0,
           loan: deal.loan > 0 ? { balance: deal.loan, apr: deal.loanRate, payment: deal.loanPayment } : null,
           boughtRound: state.round
@@ -200,6 +212,11 @@
         break;
       default:
         return { ok: false, msg: 'That deal cannot be bought.' };
+    }
+    if (deal.founded) {
+      const name = ventureName(deal.title);
+      c.log(state, `${p.name} started ${name} with ${c.money(deal.cash)}.`, 'good', p.id);
+      return { ok: true, msg: `You started ${name}! It opens in ${deal.ramp} turn${deal.ramp === 1 ? '' : 's'}.` };
     }
     c.log(state, `${p.name} bought ${deal.title} for ${c.money(deal.cash)}${deal.cat === 'realestate' && deal.loan ? ' down' : ''}.`, 'good', p.id);
     return { ok: true, msg: `You bought ${deal.title}!` };
@@ -230,8 +247,7 @@
   function sellBusiness(state, p, b, gross) {
     const c = C();
     const sale = c.businessSale(b);
-    const value = gross != null ? gross : sale.value;
-    const net = c.cents(value - sale.loan);
+    const value = gross != null ? gross : sale.value;    const net = c.cents(value - sale.loan);
     if (net < 0 && p.cash < -net) {
       return { ok: false, msg: `Selling would leave ${c.money(-net)} of the business loan unpaid, and you don't have the cash to cover it.` };
     }
@@ -412,6 +428,7 @@
     }
     const v = deal.cat === 'realestate' && deal.land ? { label: 'Speculative', tone: 'neutral' }
       : deal.cat === 'startup' || deal.cat === 'collectible' ? { label: 'Speculative', tone: 'neutral' }
+      : deal.founded ? { label: 'High risk', tone: 'bad' }
       : verdict(deal.roi);
     return { metrics, verdict: v };
   }

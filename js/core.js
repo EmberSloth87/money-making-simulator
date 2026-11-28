@@ -156,17 +156,21 @@
   function businessProfit(b) {
     if (b.kind === 'startup') return 0;
     if (b.rampLeft > 0) return b.rampCashflow;
-    return Math.round(b.base * b.performance);
+    // A good month shrinks a money-losing business' loss (and a bad month deepens it).
+    return Math.round(b.base >= 0 ? b.base * b.performance : b.base * (2 - b.performance));
   }
 
   function businessCashflow(b) { return businessProfit(b) - (b.loan ? b.loan.payment : 0); }
 
   function businessValue(b) {
     if (b.kind === 'startup') return b.invested;
-    if (b.rampLeft > 0) return Math.round(b.invested * 0.6);
+    // An unopened business you started yourself is unproven, so buyers pay less for it.
+    if (b.rampLeft > 0) return Math.round(b.invested * (b.founded ? 0.4 : 0.6));
     const profit = businessProfit(b);
     const months = b.kind === 'side' ? 18 : 30;
-    return profit > 0 ? Math.round(Math.max(profit * months, b.invested * 0.15)) : Math.round(b.invested * 0.15);
+    const value = profit > 0 ? Math.max(profit * months, b.invested * 0.15) : b.invested * 0.15;
+    // A business in a cash crunch only sells at a fire-sale price.
+    return Math.round(b.crisis ? value * 0.5 : value);
   }
 
   function businessSale(b) {
@@ -202,6 +206,50 @@
     const n = p.network;
     if (!n) return 0;
     return (n.conferenceTurns > 0 ? 1 : 0) + (n.club ? 1 : 0);
+  }
+
+  // ---------------------------------------------------------------- starting a business
+  const MAX_FOUNDER_XP = 1;
+  function newFounder() { return { level: 0, course: null, xp: 0, launched: 0, closed: 0, firstYears: 0 }; }
+
+  /** Founder skill: one point per entrepreneurship class finished (0–3) plus up to 1 point of experience. */
+  function founderSkill(p) {
+    const f = p.founder;
+    return f ? f.level + Math.min(MAX_FOUNDER_XP, f.xp) : 0;
+  }
+
+  /** Odds of each launch outcome for a business this player starts from scratch: [{ id, icon, label, p }]. */
+  function ventureOdds(p, skill) {
+    const k = skill == null ? founderSkill(p) : skill;
+    const tiers = D().VENTURE_TIERS.map((t) => Object.assign({}, t, { p: Math.max(0.01, t.odds + t.shift * k) }));
+    const total = sum(tiers, (t) => t.p);
+    for (const t of tiers) t.p /= total;
+    return tiers;
+  }
+
+  /**
+   * Chance this month that a self-started business hits a crisis that can close it. Highest while it's
+   * young: it drops after 2 years open and again after 4. Recessions, a slump and an unskilled owner raise it.
+   */
+  function ventureHazard(state, p, b) {
+    const tier = D().VENTURE_TIERS.find((t) => t.id === b.tier);
+    if (!tier || !tier.hazard) return 0;
+    const months = b.monthsOpen || 0;
+    const age = months <= 24 ? 1 : months <= 48 ? 0.55 : 0.3;
+    const econ = { boom: 0.7, stable: 1, recession: 1.6 }[state.market.economy] || 1;
+    const slump = b.performance < 0.6 ? 2 : 1;
+    const skill = 1 - 0.1 * founderSkill(p);
+    return clamp(tier.hazard * age * econ * slump * skill, 0, 0.5);
+  }
+
+  /** The entrepreneurship class this player would take next (they go in order), or null once all are done. */
+  function nextCourse(p) {
+    const level = p.founder ? p.founder.level : 0;
+    return D().COURSES.find((c) => c.level === level + 1) || null;
+  }
+
+  function addFounderXp(p, amt) {
+    if (p.founder) p.founder.xp = Math.min(MAX_FOUNDER_XP, p.founder.xp + amt);
   }
 
   // ---------------------------------------------------------------- income & expenses
@@ -451,7 +499,7 @@
     return {
       turns: 0, donated: 0, deals: 0, good: 0, bad: 0, timesDownsized: 0, promotions: 0, raises: 0, interestPaid: 0,
       passiveEarned: 0, realizedGains: 0, luxurySpent: 0, weddingSpent: 0, datingSpent: 0, networkingSpent: 0, optionTrades: 0, trades: 0,
-      cdInterest: 0, cdPenalties: 0
+      cdInterest: 0, cdPenalties: 0, educationSpent: 0, rescueSpent: 0
     };
   }
 
@@ -460,6 +508,7 @@
     if (!p.relationship) p.relationship = newRelationship();
     if (p.relationship.nextBabyAsk == null) p.relationship.nextBabyAsk = (p.relationship.lastBabyAsk || 0) + 4;
     if (!p.network) p.network = { club: null, conferenceTurns: 0, conferences: 0 };
+    p.founder = Object.assign(newFounder(), p.founder);
     if (!Array.isArray(p.options)) p.options = [];
     if (!p.shorts) p.shorts = {};
     if (!Array.isArray(p.cds)) p.cds = [];
@@ -515,6 +564,7 @@
       childShare: 1,
       relationship: newRelationship(),
       network: { club: null, conferenceTurns: 0, conferences: 0 },
+      founder: newFounder(),
       cash: 0,
       debts: [],
       holdings: {},
@@ -637,10 +687,24 @@
     return payout;
   }
 
-  /** Reveal a ramping business' real monthly profit once it opens. */
+  /** Reveal a ramping business' real monthly profit once it opens. A self-started one also draws its launch tier. */
   function revealBusiness(p, b, rng) {
     const u = luckyRoll(p, rng);
-    if (b.kind === 'side') {
+    if (b.founded) {
+      const odds = ventureOdds(p);
+      let acc = 0, tier = odds[odds.length - 1];
+      for (const t of odds) { acc += t.p; if (u < acc) { tier = t; break; } }
+      b.tier = tier.id;
+      b.monthsOpen = 0;
+      if (p.founder) p.founder.launched++;
+      if (tier.ret) {
+        const [lo, hi] = b.ret;
+        const pos = rng.range(tier.ret);
+        b.base = Math.round(b.invested * (lo + (hi - lo) * pos));
+      } else {
+        b.base = 0;
+      }
+    } else if (b.kind === 'side') {
       const tiers = [[0.35, [0, 0.01]], [0.35, [0.03, 0.08]], [0.22, [0.08, 0.2]], [0.08, [0.25, 0.6]]];
       let acc = 0, chosen = tiers[tiers.length - 1];
       for (const t of tiers) { acc += t[0]; if (u < acc) { chosen = t; break; } }
@@ -651,19 +715,51 @@
     b.performance = 1;
   }
 
-  function closeBusiness(state, p, b, rng, popups) {
-    const salvage = roundTo(b.invested * rng.float(0.05, 0.2), 100);
+  /** What a closing business' equipment and inventory sell for: 5–20% of what went into it. */
+  function salvageValue(b, rng) { return roundTo(b.invested * rng.float(0.05, 0.2), 100); }
+
+  const CLOSE_LESSON ='In the U.S., about one in five new businesses close within their first year and about half within five years — and many more never earn their owners a decent wage. Keep risky ventures a small slice of your money, and remember that any loan you signed for is still yours to repay.';
+
+  /**
+   * Shut a business down: sell the equipment for scraps and repay what's left of its loan (any shortfall
+   * becomes personal debt). opts: { icon, title, why, lesson } to describe how it ended, and optionally
+   * a pre-rolled `salvage` (then rng may be null). Returns the message.
+   */
+  function closeBusiness(state, p, b, rng, popups, opts) {
+    opts = opts || {};
+    const salvage = opts.salvage != null ? opts.salvage : salvageValue(b, rng);
     const loanBal = b.loan ? b.loan.balance : 0;
     p.businesses = p.businesses.filter((x) => x !== b);
-    let msg = `${b.name} went out of business. You salvaged ${money(salvage)} from the equipment.`;
+    let msg = `${opts.why || `${b.name} went out of business.`} You salvaged ${money(salvage)} from the equipment.`;
     if (salvage >= loanBal) {
       p.cash += salvage - loanBal;
     } else {
       addDebt(state, p, { type: 'business', name: `Leftover loan (${b.name})`, balance: loanBal - salvage, apr: b.loan.apr, termMonths: 60 });
       msg += ` ${money(loanBal - salvage)} of its loan is still owed.`;
     }
-    popups.push({ icon: '😞', tone: 'bad', title: `${b.name} closed`, text: msg, lesson: 'About one in five small businesses fail in their first year. Risky businesses should be a small slice of your portfolio — and any loan you signed for is still yours to repay.' });
+    if (b.founded && p.founder) {
+      p.founder.closed++;
+      addFounderXp(p, 0.15);
+    }
+    if (popups) popups.push({ icon: opts.icon || '😞', tone: 'bad', title: opts.title || `${b.name} closed`, text: msg, lesson: opts.lesson || CLOSE_LESSON });
     log(state, `${p.name}: ${msg}`, 'bad', p.id);
+    return msg;
+  }
+
+  /** The launch announcement for a self-started business. */
+  function launchPopup(b) {
+    const m = money(Math.abs(b.base));
+    switch (b.tier) {
+      case 'struggle':
+        return { icon: '😬', tone: 'bad', title: `${b.name} opened — but it's struggling`, text: `Customers are slow to come. It's ${b.base >= 0 ? `making only ${m}/mo` : `losing ${m}/mo`}${b.loan ? ' before the loan payment' : ''}. Most new businesses that start like this don't make it — keep an eye on it.`,
+          lesson: 'Sunk-cost trap: money you already spent is gone whatever you do next. Judge a business by what it will earn from here on, not by what you have put in.' };
+      case 'steady':
+        return { icon: '🙂', tone: 'good', title: `${b.name} is up and running`, text: `It's bringing in about ${m}/mo${b.loan ? ' before the loan payment' : ''}. The hard part now is surviving the first couple of years.`,
+          lesson: 'New businesses are fragile: the first two years carry the highest risk of closing. A cash cushion for slow months is what gets most survivors through.' };
+      default:
+        return { icon: '🚀', tone: 'good', title: `${b.name} took off!`, text: `Word spread fast — it's bringing in about ${m}/mo${b.loan ? ' before the loan payment' : ''}. Even hits can fade, though: competitors will notice.`,
+          lesson: 'A few new businesses do far better than planned, and those wins are why people keep starting them. But success attracts competition, so profits rarely stay this high forever.' };
+    }
   }
 
   /**
@@ -739,21 +835,53 @@
         continue;
       }
       let profit;
+      /** Pay this month's loan payment, then shut the business down. */
+      const shut = (opts) => {
+        const loanPay = b.loan ? amortizeLoan(b.loan) : 0;
+        biz += profit - loanPay;
+        closeBusiness(state, p, b, rng, popups, opts);
+      };
       if (b.rampLeft > 0) {
         profit = b.rampCashflow;
         b.rampLeft--;
         if (b.rampLeft === 0) {
           revealBusiness(p, b, rng);
-          const verdict = b.base > 0 ? `It's bringing in about ${money(b.base)}/mo.` : `Uh oh — it's losing about ${money(-b.base)}/mo.`;
-          notes.push(`${b.icon} ${b.name} is up and running! ${verdict}`);
+          if (b.founded) {
+            if (b.tier === 'flop') {
+              shut({ icon: '💥', title: `${b.name} never got off the ground`, why: `${b.name} opened to almost no customers, and the money ran out within weeks. It closed for good.`,
+                lesson: 'Most businesses started from scratch fail, and many fail fast — usually because not enough customers want what they sell at a price that covers the costs. Testing an idea cheaply before spending big is the best protection.' });
+              continue;
+            }
+            popups.push(launchPopup(b));
+          } else {
+            const verdict = b.base > 0 ? `It's bringing in about ${money(b.base)}/mo.` : `Uh oh — it's losing about ${money(-b.base)}/mo.`;
+            notes.push(`${b.icon} ${b.name} is up and running! ${verdict}`);
+          }
         }
       } else {
         b.performance = clamp(b.performance + b.vol * 0.6 * rng.normal() + 0.15 * (1 - b.performance), 0.2, 2.2);
         profit = businessProfit(b);
-        if (b.fail && (b.base <= 0 || b.performance < 0.55) && rng.chance(b.base <= 0 ? 0.15 : 0.2)) {
-          const loanPay = b.loan ? amortizeLoan(b.loan) : 0;
-          biz += profit - loanPay;
-          closeBusiness(state, p, b, rng, popups);
+        if (b.founded) {
+          b.monthsOpen = (b.monthsOpen || 0) + 1;
+          if (b.monthsOpen === 12 && p.founder) {
+            p.founder.firstYears++;
+            addFounderXp(p, 0.5);
+            notes.push(`🎂 ${b.name} survived its first year — many new businesses don't. The experience makes you a better founder.`);
+          }
+          if (!b.crisis && rng.chance(ventureHazard(state, p, b))) {
+            // Some blows are fatal: a business already losing money usually just runs out of cash, and some
+            // problems money can't fix. Every past rescue makes the next blow more likely to be the last.
+            const rescues = b.rescues || 0;
+            const fatal = Math.min(0.9, (profit <= 0 ? 0.6 : 0.25) + 0.2 * rescues);
+            if (rng.chance(fatal)) {
+              if (profit <= 0) shut({ icon: '🪫', title: `${b.name} ran out of cash`, why: `${b.name} kept losing money until the bank account hit zero, and it closed.` });
+              else shut({ icon: '🚪', title: `${b.name} had to close`, why: `${rng.pick(D().VENTURE_FATAL)}, and ${b.name} couldn't recover.` });
+              continue;
+            }
+            b.crisis = { cost: roundTo(Math.max(500, b.invested * rng.float(0.1, 0.25)), 100), reason: rng.pick(D().VENTURE_CRISES) };
+          }
+        } else if (b.fail && (b.base <= 0 || b.performance < 0.55) && rng.chance(b.base <= 0 ? 0.15 : 0.2)) {
+          shut();
           continue;
         }
       }
@@ -767,6 +895,14 @@
     add('Businesses (net)', biz);
     add('Side projects', side);
     add('Startup exits', exits);
+
+    const course = p.founder && p.founder.course;
+    if (course && --course.turnsLeft <= 0) {
+      p.founder.level = Math.max(p.founder.level, course.level);
+      p.founder.course = null;
+      notes.push(`🎓 You finished the ${course.name}! Your founder skill is now ${p.founder.level}/${D().COURSES.length}, so businesses you start from scratch have better odds.`);
+      log(state, `${p.name} finished the ${course.name}.`, 'good', p.id);
+    }
 
     let interest = 0;
     for (const n of p.notes.slice()) {
@@ -852,7 +988,7 @@
     currentPlayer, getPlayer, jobTitle, lifestyleOf, isEmployed,
     revolvingPayment, addDebt, chargeCredit, processDebts,
     propertyValue, propertyCashflow, propertySale, businessProfit, businessCashflow, businessValue, businessSale, noteIncome, homeValue,
-    homeMortgage, homeSale, relStatus, isMarried, networkLevel,
+    homeMortgage, homeSale, relStatus, isMarried, networkLevel, founderSkill, ventureOdds, ventureHazard, nextCourse, closeBusiness, salvageValue, addFounderXp,
     salaryIncome, gigIncome, dividendIncome, livingExpenses, partnerShare, childExpenses, datingCost, clubDues, debtPayments, stocksValue, summarize, statement,
     bankRate, loanLimit, addStudentLoans, createPlayer, migratePlayer, newRelationship, payday, snapshot, revealBusiness
   };

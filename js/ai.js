@@ -77,6 +77,7 @@
       if (choice == null) continue;
       const r = E().resolveCard(state, c.id, choice);
       if (!r.ok && c.type === 'expense') E().resolveCard(state, c.id, 'credit');
+      if (!r.ok && c.type === 'crisis') E().resolveCard(state, c.id, 'close');
     }
     if (state.pendingWin) return did;
 
@@ -110,6 +111,13 @@
     const liquid = p.cash + stockValue(state, p);
     if (!rng.chance(L.dealChance)) return false;
     if (d.cat === 'realestate') return !d.land && d.cashflow > 0 && d.roi >= L.dealRoi;
+    // Starting a business from scratch: the spender dreams big; the others only risk more as their skill grows.
+    if (d.founded) {
+      const skill = C().founderSkill(p);
+      if (L === LEVELS.easy) return d.cash < liquid * 0.3;
+      if (L === LEVELS.normal) return skill >= 1 && d.cash < liquid * 0.1;
+      return d.cash < liquid * (0.05 + 0.05 * skill);
+    }
     if (d.cat === 'business' && d.kind === 'business') return d.roi != null ? d.roi >= L.dealRoi + 0.03 : d.cash < liquid * 0.25;
     if (d.cat === 'business' && d.kind === 'side') return d.cash < liquid * (L === LEVELS.easy ? 0.3 : 0.1);
     if (d.cat === 'lending') return d.rate >= 7 && d.cash < liquid * 0.35;
@@ -165,6 +173,22 @@
       case 'propoffer': case 'bizoffer': return L === LEVELS.easy && !rng.chance(0.5) ? 'decline' : 'accept';
       case 'expand': return cash > d.cost + reserve() * 1.5 ? 'invest' : 'decline';
       case 'homeoffer': return 'decline';
+      case 'course': {
+        // Everyone but the spender takes the cheap workshop; the investor keeps going once it runs a business it started.
+        if (L === LEVELS.easy) return 'decline';
+        const worthIt = d.level === 1 || (L === LEVELS.hard && p.businesses.some((b) => b.founded));
+        if (!worthIt || cash <= d.cost * 3 + reserve() * 2) return 'decline';
+        did.push({ text: `Enrolled in ${c.title.replace(/^Class \d+ of \d+: /, 'the ')} (${C().money(d.cost)})`, tone: 'good' });
+        return 'enroll';
+      }
+      case 'crisis': {
+        // The spender can't let go (sunk cost); the others rescue only a business that normally earns its keep.
+        const b = p.businesses.find((x) => x.id === d.bizId);
+        const normal = b ? b.base - (b.loan ? b.loan.payment : 0) : 0;
+        const rescue = L === LEVELS.easy ? cash >= d.cost : normal > 0 && normal * 24 > d.cost && cash >= d.cost + reserve();
+        if (b) did.push(rescue ? { text: `Put ${C().money(d.cost)} into ${b.icon} ${b.name} to survive a cash crunch`, tone: 'neutral' } : { text: `Closed ${b.icon} ${b.name} after a cash crunch`, tone: 'bad' });
+        return rescue ? 'rescue' : 'close';
+      }
       case 'conference':
         if (!C().isEmployed(p)) return 'decline';
         if (L === LEVELS.easy) return cash > d.cost && rng.chance(L.conference) ? 'attend' : 'decline';
@@ -196,7 +220,7 @@
         if (!wantsDeal(state, p, deal, L, rng)) return 'pass';
         if (!fund(state, p, deal, L, reserve, did)) return 'pass';
         const r = E().resolveCard(state, c.id, 'buy');
-        if (r.ok) did.push({ text: `Bought ${deal.icon} ${deal.title} (${C().money(deal.cash)}${deal.cashflow != null ? `, ${C().money(deal.cashflow)}/mo` : ''})`, tone: 'good' });
+        if (r.ok) did.push({ text: `${deal.founded ? 'Took a chance: ' : 'Bought '}${deal.icon} ${deal.title} (${C().money(deal.cash)}${deal.cashflow != null ? `, ${C().money(deal.cashflow)}/mo` : ''})`, tone: deal.founded ? 'neutral' : 'good' });
         return r.ok ? null : 'pass';
       }
       default:

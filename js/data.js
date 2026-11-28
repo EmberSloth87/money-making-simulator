@@ -272,6 +272,58 @@
     'A friend of a friend is selling to fund a new venture.'
   ];
 
+  // ---------------- Starting a business from scratch ----------------
+  const FOUNDER_STORIES = [
+    'You have an idea you can\'t stop thinking about, and a spot just opened up.',
+    'Friends keep telling you that you should do this for a living.',
+    'You spotted a gap in the local market that nobody seems to be filling.',
+    'A supplier offered you starter equipment at a discount if you launch this month.',
+    'You\'ve sketched out a business plan on the back of a napkin. It looks great on paper.'
+  ];
+
+  /*
+   * What happens when a self-started business opens. The odds shift with founder skill
+   * (entrepreneurship classes + experience): each point moves `shift` from the bad tiers to the good ones.
+   * ret: where monthly profit lands, as a position in the template's `ret` range (above 1 = beyond it).
+   * hazard: chance per month of a crisis that can close the business, before age, economy and skill.
+   */
+  const VENTURE_TIERS = [
+    { id: 'flop', icon: '💥', label: 'Never gets going', odds: 0.35, shift: -0.045 },
+    { id: 'struggle', icon: '😬', label: 'Struggles', odds: 0.40, shift: -0.03, ret: [0, 0.35], hazard: 0.06 },
+    { id: 'steady', icon: '🙂', label: 'Does OK', odds: 0.19, shift: 0.05, ret: [0.4, 1], hazard: 0.02 },
+    { id: 'breakout', icon: '🚀', label: 'Takes off', odds: 0.06, shift: 0.025, ret: [1.4, 2.8], hazard: 0.008 }
+  ];
+
+  // What goes wrong when a young business hits a cash crunch.
+  const VENTURE_CRISES = [
+    'Sales slumped for three months straight, and payroll is due',
+    'Your landlord raised the rent by 30% at renewal',
+    'Your biggest customer is 90 days late paying you',
+    'A key supplier doubled its prices',
+    'A well-funded competitor started a price war',
+    'The equipment you depend on broke and the warranty just ran out',
+    'A slow season hit harder than you planned for'
+  ];
+
+  // Blows that close a young business outright.
+  const VENTURE_FATAL = [
+    'The building was sold and the new owner won\'t renew your lease',
+    'Your business partner quit and took the biggest customers along',
+    'A national chain opened next door with prices you can\'t match',
+    'You burned out working 80-hour weeks and couldn\'t keep it going',
+    'A customer\'s lawsuit cost more than your insurance covered'
+  ];
+
+  // Entrepreneurship classes, taken in order. Each finished class adds one point of founder skill.
+  const COURSES = [
+    { level: 1, icon: '📘', name: 'Small-Business Basics Workshop', cost: 300, turns: 1,
+      desc: 'A weekend workshop at the small-business center: writing a business plan, pricing, and keeping the books.' },
+    { level: 2, icon: '🎓', name: 'Entrepreneurship Certificate', cost: 2500, turns: 4,
+      desc: 'A community-college program: market research, cash-flow forecasting, marketing and hiring your first employees.' },
+    { level: 3, icon: '🧭', name: 'Founder Accelerator Program', cost: 9000, turns: 6,
+      desc: 'Mentors who have built companies, testing your idea on real customers before you spend big, and a network of other founders.' }
+  ];
+
   /*
    * Deal templates. Deals are drawn at random (not every turn) in three sizes:
    * small, medium and big. Bigger deals show up more often for wealthier players.
@@ -304,14 +356,23 @@
       names: ['Vending Machine Route (4 machines)', 'Snack & Soda Vending Route', 'Healthy-snack Vending in Office Parks'] },
     { id: 'atm', cat: 'business', icon: '🏧', w: 0.6, sizes: ['small'], cost: [4000, 12000], ret: [0.02, 0.04], vol: 0.05, risk: 'Low',
       names: ['ATMs in Three Local Bars', 'Gas-station ATM Route', 'ATM Route in a Busy Mall'] },
-    { id: 'ecom', cat: 'business', icon: '📦', w: 0.8, sizes: ['small'], cost: [2000, 9000], ramp: [1, 3], ret: [-0.02, 0.12], vol: 0.18, risk: 'High', fail: true,
-      names: ['Online Pet-supplies Store', 'Handmade Candle Shop (online)', 'Drop-shipping Fitness Gear Store', 'Vintage Clothing Resale Shop'] },
+    // founded: true = a business you start from scratch (see VENTURE_TIERS below), not one you buy with a track record.
+    { id: 'ecom', cat: 'business', icon: '📦', w: 0.8, sizes: ['small'], cost: [2000, 9000], ramp: [1, 3], ret: [-0.02, 0.12], vol: 0.18, risk: 'Very high', founded: true,
+      names: ['Start an Online Pet-supplies Store', 'Start a Handmade Candle Shop (online)', 'Start a Drop-shipping Fitness Gear Store', 'Start a Vintage Clothing Resale Shop'] },
+    { id: 'cleaning', cat: 'business', icon: '🧽', w: 0.5, sizes: ['small'], cost: [3000, 10000], ramp: [1, 2], ret: [-0.01, 0.09], vol: 0.14, risk: 'Very high', founded: true,
+      names: ['Start a House-cleaning Company', 'Start a Mobile Dog-grooming Van', 'Start a Personal-training Business', 'Start a Window-washing Company'] },
+    { id: 'app', cat: 'business', icon: '💻', w: 0.4, sizes: ['small', 'medium'], costBySize: { small: [6000, 15000], medium: [15000, 40000] }, ramp: [2, 4], ret: [-0.02, 0.08], vol: 0.2, risk: 'Very high', founded: true,
+      names: ['Build Scheduling Software for Salons', 'Start a Mobile-game Studio', 'Build a Subscription App for Gyms', 'Start a Web-design Agency'] },
     { id: 'lawn', cat: 'business', icon: '🌱', w: 0.6, sizes: ['small', 'medium'], costBySize: { small: [12000, 20000], medium: [20000, 35000] }, ret: [0.03, 0.06], vol: 0.1, risk: 'Medium',
       names: ['Lawn-care Company (with crew)', 'Pressure-washing Business', 'Holiday-lights Installation Company'] },
-    { id: 'foodtruck', cat: 'business', icon: '🌮', w: 0.7, sizes: ['medium'], cost: [25000, 60000], ramp: [1, 2], ret: [-0.01, 0.07], vol: 0.16, risk: 'High', fail: true,
-      names: ['Taco Food Truck', 'Gourmet Grilled-cheese Truck', 'Korean BBQ Food Truck', 'Wood-fired Pizza Trailer'] },
-    { id: 'coffee', cat: 'business', icon: '☕', w: 0.6, sizes: ['medium'], cost: [50000, 120000], loan: [0.4, 0.6], ramp: [1, 3], ret: [-0.005, 0.04], vol: 0.12, risk: 'High', fail: true,
-      names: ['Corner Coffee Shop', 'Drive-thru Coffee Kiosk', 'Café & Bakery'] },
+    { id: 'foodtruck', cat: 'business', icon: '🌮', w: 0.7, sizes: ['medium'], cost: [25000, 60000], ramp: [1, 2], ret: [-0.01, 0.07], vol: 0.16, risk: 'Very high', founded: true,
+      names: ['Launch a Taco Food Truck', 'Launch a Gourmet Grilled-cheese Truck', 'Launch a Korean BBQ Food Truck', 'Launch a Wood-fired Pizza Trailer'] },
+    { id: 'coffee', cat: 'business', icon: '☕', w: 0.6, sizes: ['medium'], cost: [50000, 120000], loan: [0.4, 0.6], ramp: [1, 3], ret: [-0.005, 0.04], vol: 0.12, risk: 'Very high', founded: true,
+      names: ['Open a Corner Coffee Shop', 'Open a Drive-thru Coffee Kiosk', 'Open a Café & Bakery'] },
+    { id: 'boutique', cat: 'business', icon: '🛍️', w: 0.5, sizes: ['medium'], cost: [30000, 80000], loan: [0.3, 0.5], ramp: [2, 3], ret: [-0.01, 0.045], vol: 0.13, risk: 'Very high', founded: true,
+      names: ['Open a Clothing Boutique', 'Open a Board-game Café', 'Open a Neighborhood Bike Shop', 'Open a Plant & Flower Shop'] },
+    { id: 'restaurant', cat: 'business', icon: '🍽️', w: 0.4, sizes: ['big'], cost: [150000, 350000], loan: [0.5, 0.7], ramp: [2, 4], ret: [-0.01, 0.035], vol: 0.12, risk: 'Very high', founded: true,
+      names: ['Open a Sit-down Restaurant', 'Open a Craft Brewery & Taproom', 'Open an Independent Fitness Studio'] },
     { id: 'billboard', cat: 'business', icon: '🪧', w: 0.5, sizes: ['medium'], cost: [15000, 45000], ret: [0.012, 0.022], vol: 0.03, risk: 'Low',
       names: ['Highway Billboard Lease', 'Two Digital Billboards', 'Billboard near the Stadium'] },
     { id: 'partnership', cat: 'business', icon: '🤝', w: 0.7, sizes: ['medium', 'big'], costBySize: { medium: [20000, 50000], big: [50000, 150000] }, ret: [0.008, 0.013], vol: 0.02, risk: 'Low',
@@ -407,7 +468,7 @@
   MMS.Data = {
     JOBS, DEGREES, UNDERGRAD_LOAN, SOME_COLLEGE_LOAN, JOB_LEVELS, LIFESTYLES, EXPENSES, DEBT_TYPES, CAR_TYPES, CARD_NAMES,
     SECURITIES, PENNY_RELISTS, NEWS, LUXURIES, EMERGENCIES, SIDE_GIGS,
-    SELLER_STORIES, BIZ_STORIES, DEALS, STOCK_TIPS, AVATARS, COLORS,
+    SELLER_STORIES, BIZ_STORIES, FOUNDER_STORIES, VENTURE_TIERS, VENTURE_CRISES, VENTURE_FATAL, COURSES, DEALS, STOCK_TIPS, AVATARS, COLORS,
     PARTNER_NAMES, PARTNER_EMOJI, MEET_STORIES, BREAKUP_STORIES, CONFERENCES, CLUBS, HOME_LISTINGS, NEIGHBORHOOD_NEWS
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = MMS.Data;

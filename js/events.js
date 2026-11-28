@@ -363,7 +363,7 @@
       const what = b.kind === 'side' ? 'Your project went viral online' : rng.pick(['A local influencer raved about you', 'You landed a big corporate customer', 'A newspaper wrote a glowing feature']);
       return info(state, p, { icon: '🔥', tone: 'good', title: `${b.name} is on fire`, text: `${what}! Profit is up — now about ${money(businessProfit(b))}/mo.`, lesson: 'Business income is less predictable than rent or bond interest. Good months and bad months average out over time.' });
     }
-    if (roll < goodOdds && b.kind === 'business') {
+    if (roll < goodOdds && b.kind === 'business' && b.base > 0) {
       const cost = roundTo(b.invested * rng.float(0.25, 0.5), 500);
       const boost = Math.round(rng.float(0.25, 0.45) * 100) / 100;
       const extra = Math.round(b.base * boost);
@@ -383,6 +383,30 @@
     }
     const cost = roundTo(b.invested * rng.float(0.02, 0.07), 50);
     return expenseCard(state, p, { icon: '🔧', tone: 'bad', title: `Equipment breakdown at ${b.name}`, text: `Critical equipment failed. Repairs cost ${money(cost)}.`, lesson: 'Businesses need cash reserves for repairs. Owners who spend every dollar of profit get caught short.' }, cost);
+  }
+
+  /** A young self-started business ran short of cash: put more money in, or close it. */
+  function crisisCard(state, p, rng, b) {
+    const { money, businessProfit, businessCashflow, salvageValue } = C();
+    const cost = b.crisis.cost;
+    const profit = businessProfit(b);
+    const cf = businessCashflow(b);
+    const salvage = salvageValue(b, rng);
+    const loan = b.loan ? b.loan.balance : 0;
+    p.stats.bad++;
+    const now = cf >= 0 ? `it makes ${money(cf)}/mo` : `it loses ${money(-cf)}/mo`;
+    return card(state, {
+      type: 'crisis', icon: '🆘', tone: 'bad', title: `Cash crunch at ${b.name}`, required: true,
+      text: `${b.crisis.reason}. ${b.name} needs ${money(cost)} from you to keep its doors open. Right now ${now}${b.loan ? ' after its loan payment' : ''}` +
+        `${b.base > 0 && b.performance < 0.9 ? ` (normally about ${money(b.base - (b.loan ? b.loan.payment : 0))}/mo)` : ''}. ` +
+        `If you close it, the equipment sells for about ${money(salvage)}${loan ? ` and you still owe the ${money(loan)} left on its loan` : ''}.`,
+      data: { bizId: b.id, cost, salvage },
+      choices: [
+        { id: 'rescue', label: `Put in ${money(cost)} to keep it open`, style: 'primary' },
+        { id: 'close', label: 'Close the business' }
+      ],
+      lesson: 'Don\'t throw good money after bad. What you already put in is a "sunk cost" — gone either way. Rescue a business only if it will earn more from here on than the new money would earn elsewhere.'
+    });
   }
 
   function assetEvent(state, p, rng, karma) {
@@ -469,6 +493,38 @@
       data: { name, joinFee, dues },
       choices: [{ id: 'join', label: `Join (${money(joinFee)} + ${money(dues)}/mo)`, style: 'primary' }, { id: 'decline', label: 'No thanks' }],
       lesson: `Subscriptions are expenses too: ${money(dues)}/mo of dues raises your freedom target by ${money(dues * state.settings.freedomMultiple)}/mo. It's worth it only if the raises it brings outpace the dues.`
+    });
+  }
+
+  // ------------------------------------------------------------------ entrepreneurship classes
+  /**
+   * Chance per turn of an invitation to the next class. It starts at about one turn in 12 and rises with founder
+   * skill (classes finished plus experience): once you're in the entrepreneur world, you hear about the next step.
+   */
+  const COURSE_OFFER_CHANCE = 0.08;
+  const COURSE_OFFER_PER_SKILL = 0.04;
+  function courseOfferChance(p) {
+    if (p.retired || p.founder.course || !C().nextCourse(p)) return 0;
+    return COURSE_OFFER_CHANCE + COURSE_OFFER_PER_SKILL * C().founderSkill(p);
+  }
+
+  /** An invitation to the next entrepreneurship class — always the next one in order. */
+  function courseOffer(state, p) {
+    const { money, founderSkill, ventureOdds } = C();
+    const c = C().nextCourse(p);
+    const skill = founderSkill(p);
+    const now = ventureOdds(p, skill), after = ventureOdds(p, skill + 1);
+    const at = (o, id) => `${Math.round(o.find((t) => t.id === id).p * 100)}%`;
+    const total = D().COURSES.length;
+    return card(state, {
+      type: 'course', icon: c.icon, tone: 'neutral', title: `Class ${c.level} of ${total}: ${c.name}`,
+      text: `${c.desc} Tuition is ${money(c.cost)}, paid up front, and it takes ${c.turns === 1 ? 'one turn' : `${c.turns} turns`}. ` +
+        `Finishing it raises your founder skill, so a business you start from scratch is less likely to never get going (${at(now, 'flop')} → ${at(after, 'flop')}) ` +
+        `and more likely to take off (${at(now, 'breakout')} → ${at(after, 'breakout')}). It also lowers the risk of a cash crunch.` +
+        `${c.level < total ? ` Finish it to be offered the ${D().COURSES[c.level].name} later.` : ' It\'s the last class.'}`,
+      data: { level: c.level, cost: c.cost },
+      choices: [{ id: 'enroll', label: `Enroll (${money(c.cost)})`, style: 'primary' }, { id: 'decline', label: 'Not now' }],
+      lesson: 'Education is an investment like any other: weigh what it costs against how much it improves your odds. A class is worth the most to someone who will actually start a business.'
     });
   }
 
@@ -663,6 +719,7 @@
     realestate: 'Leverage: a small down payment plus the bank\'s money controls a large asset. Look for positive cashflow AFTER the mortgage and all expenses.',
     business: 'A business is only passive if someone else runs it. Judge it by profit after any loan payments, and by how many months it takes to earn back your cash.',
     side: 'Side projects are cheap lottery tickets: most earn little, a few earn a lot for years.',
+    founded: 'Buying a business with a track record is usually safer than starting one: you can check its books first. A new business has no customers yet — that is exactly why most fail, and why the few big winners are possible.',
     startup: 'Most startups fail. Investors spread small bets across many companies, expecting a few big winners to pay for the losers.',
     lending: 'Higher interest usually means a higher chance the borrower can\'t pay. Interest is income; the principal comes back at the end.',
     collectible: 'Collectibles produce no income. Their value depends entirely on what the next buyer will pay.'
@@ -671,7 +728,7 @@
   function dealCard(state, p, rng) {
     const deal = MMS.Deals.generate(state, p, rng);
     if (deal.cat === 'tip') return tipCard(state, p, rng);
-    const lessonKey = deal.cat === 'business' && deal.kind === 'side' ? 'side' : deal.cat;
+    const lessonKey = deal.cat === 'business' && deal.kind === 'side' ? 'side' : deal.founded ? 'founded' : deal.cat;
     return card(state, {
       kind: 'deal', type: 'deal', icon: deal.icon, title: deal.title, text: deal.desc, tone: 'deal', deal,
       lesson: DEAL_LESSONS[lessonKey] || '',
@@ -719,6 +776,8 @@
     const karma = p.karmaTurns > 0;
     const econ = state.market.economy;
 
+    for (const b of p.businesses) if (b.crisis) cards.push(crisisCard(state, p, rng, b));
+
     const net = C().networkLevel(p);
     if (C().isEmployed(p)) {
       const downP = 0.03 * { boom: 0.6, stable: 1, recession: 2.5 }[econ] * (karma ? 0.35 : 1);
@@ -749,6 +808,8 @@
       if (p.network.conferenceTurns <= 0 && rng.chance(0.04)) cards.push(conferenceOffer(state, p, rng));
       else if (!p.network.club && rng.chance(0.025)) cards.push(clubOffer(state, p, rng));
     }
+
+    if (rng.chance(courseOfferChance(p))) cards.push(courseOffer(state, p));
 
     if (!karma && !p.retired && rng.chance(0.1)) cards.push(charity(state, p, rng));
 
@@ -845,6 +906,27 @@
         log(state, `${p.name} expanded ${b.name}.`, 'good', p.id);
         return { ok: true };
       }
+      case 'crisis': {
+        const b = p.businesses.find((x) => x.id === c.data.bizId);
+        if (!b || !b.crisis) { c.outcome = 'You no longer own that business'; return { ok: true }; }
+        if (choice === 'rescue') {
+          const cost = c.data.cost;
+          if (p.cash < cost) return { ok: false, msg: `You need ${money(cost)} in cash. You could sell something or borrow from the bank first.` };
+          p.cash -= cost;
+          b.invested += cost;
+          b.cashInvested += cost;
+          b.performance = Math.max(b.performance, 0.85);
+          b.rescues = (b.rescues || 0) + 1;
+          b.crisis = null;
+          p.stats.rescueSpent += cost;
+          c.outcome = `Put in ${money(cost)} — ${b.name} stays open`;
+          log(state, `${p.name} put ${money(cost)} into ${b.name} to keep it open.`, 'neutral', p.id);
+          return { ok: true };
+        }
+        const msg = C().closeBusiness(state, p, b, null, null, { salvage: c.data.salvage, why: `You closed ${b.name}.` });
+        c.outcome = msg;
+        return { ok: true, msg };
+      }
       case 'homeoffer': {
         if (choice !== 'similar' && choice !== 'smaller') { c.outcome = 'Kept my home'; return { ok: true }; }
         if (!p.home) return { ok: false, msg: 'You no longer own a home.' };
@@ -872,6 +954,18 @@
         p.stats.networkingSpent += c.data.joinFee;
         c.outcome = `Joined — ${money(c.data.dues)}/mo dues`;
         log(state, `${p.name} joined the ${c.data.name}.`, 'good', p.id);
+        return { ok: true };
+      }
+      case 'course': {
+        if (choice !== 'enroll') { c.outcome = 'Not now'; return { ok: true }; }
+        const next = C().nextCourse(p);
+        if (p.founder.course || !next || next.level !== c.data.level) { c.outcome = 'No longer available'; return { ok: true }; }
+        if (p.cash < next.cost) return { ok: false, msg: `Tuition is ${money(next.cost)}, paid up front. You have ${money(p.cash)}.` };
+        p.cash -= next.cost;
+        p.founder.course = { level: next.level, name: next.name, turnsLeft: next.turns };
+        p.stats.educationSpent += next.cost;
+        c.outcome = `Enrolled — finishes in ${next.turns === 1 ? '1 turn' : `${next.turns} turns`} 🎓`;
+        log(state, `${p.name} enrolled in the ${next.name}.`, 'good', p.id);
         return { ok: true };
       }
       case 'meet': {
@@ -968,9 +1062,10 @@
     if (c.type === 'propose') return 'wait';
     if (c.type === 'baby') return 'no';
     if (c.type === 'divorce') return 'counsel';
+    if (c.type === 'crisis') return 'close';
     return 'decline';
   }
 
-  MMS.Events = { generate, resolve, defaultChoice, popup, maxJobSearch, charityAmount, emergencyPool, luxuryPool, temptation, temptationChance, LESSONS, BREAKUP_BASE, BABY_CHANCE, SURPRISE_BILL_CHANCE, TEMPTATION_CHANCE };
+  MMS.Events = { generate, resolve, defaultChoice, popup, maxJobSearch, courseOffer, courseOfferChance, COURSE_OFFER_CHANCE, COURSE_OFFER_PER_SKILL, charityAmount, emergencyPool, luxuryPool, temptation, temptationChance, LESSONS, BREAKUP_BASE, BABY_CHANCE, SURPRISE_BILL_CHANCE, TEMPTATION_CHANCE };
   if (typeof module !== 'undefined' && module.exports) module.exports = MMS.Events;
 })(typeof window !== 'undefined' ? window : globalThis);

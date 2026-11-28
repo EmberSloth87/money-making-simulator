@@ -647,6 +647,12 @@
     if (p.network.club && !C.isEmployed(p)) {
       add(7, '🥂', `You're paying ${C.money(p.network.club.dues)}/mo in club dues without a job. The contacts will shorten your search, but if cash is tight, cancelling the membership saves money right away.`);
     }
+    const young = p.businesses.find((b) => b.founded && (b.rampLeft > 0 || (b.monthsOpen || 0) < 24));
+    if (young && C.founderSkill(p) < 1 && !p.founder.course) {
+      add(5, '🎓', `You're starting ${young.name} with no business training. If an invitation to the ${C.money(D.COURSES[0].cost)} ${D.COURSES[0].name} pops up, it improves the odds for businesses you start from scratch.`);
+    } else if (young && monthsCash < 3) {
+      add(6, '🧯', `${young.name} is still young: most new businesses that close do so in their first couple of years, usually in a cash crunch. A few months of cash on hand lets you ride one out.`);
+    }
     if (s.passive <= 0 && state.round > 3) {
       add(6, '🌱', 'You have no passive income yet. Even a small rental, a vending route or dividend stocks gets the snowball rolling.');
     }
