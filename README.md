@@ -74,7 +74,7 @@ has finished, you can let the bots race for the remaining places or end the game
 **Winning:** passive income (dividends + rental cashflow + business profit + interest, including CD interest paid out monthly) ≥ 2× total monthly
 expenses (living + children + debt payments). Paying off debt lowers your expenses *and* your target.
 After someone wins, the others can keep playing for 2nd, 3rd… Optional time limits (36/60/100 months) rank
-players by progress, and the freedom goal can be set to 1.5× or 3× for shorter or longer games.
+players by progress, and the freedom goal can be set to 1× (lightning round), 1.5× (quick round) or 2× (normal round).
 
 ## What's in it
 
@@ -108,7 +108,8 @@ players by progress, and the freedom goal can be set to 1.5× or 3× for shorter
   Founder Accelerator ($9,000, 6 turns). An invitation comes about one turn in 12 at first and more often as your founder
   skill grows (about one in 5 with skill 3); none come while you're enrolled. Each class you finish adds a point of founder skill (progress is shown
   in the Portfolio tab). Up to one more point comes from experience: running a business through its first year, and a little from each
-  failure.
+  failure. Founder skill also brings extra business ideas on top of the usual deals: an extra start-a-business deal
+  shows up on about 4.5% of turns per point of skill (more than twice as many with all three classes).
 - **26 jobs** (barista to doctor), 4 lifestyles, and starting debts across credit cards, auto, student,
   personal, medical, buy-now-pay-later and boat loans. Everyone starts out renting.
 - **Student loans by degree**: every job that needs a college degree (teacher, nurse, accountant, engineer,

@@ -38,6 +38,7 @@ test('creates games for 1 to 8 players with random jobs, expenses and debts', ()
 test('the same seed produces the same game', () => {
   const a = newGame(3, { seed: 'repeatable' });
   const b = newGame(3, { seed: 'repeatable' });
+  b.createdAt = a.createdAt;   // a wall-clock timestamp, not part of the game
   for (let i = 0; i < 30; i++) { playThrough(a); playThrough(b); }
   assert.equal(E.serialize(a), E.serialize(b));
 });

@@ -520,7 +520,7 @@
       type: 'course', icon: c.icon, tone: 'neutral', title: `Class ${c.level} of ${total}: ${c.name}`,
       text: `${c.desc} Tuition is ${money(c.cost)}, paid up front, and it takes ${c.turns === 1 ? 'one turn' : `${c.turns} turns`}. ` +
         `Finishing it raises your founder skill, so a business you start from scratch is less likely to never get going (${at(now, 'flop')} → ${at(after, 'flop')}) ` +
-        `and more likely to take off (${at(now, 'breakout')} → ${at(after, 'breakout')}). It also lowers the risk of a cash crunch.` +
+        `and more likely to take off (${at(now, 'breakout')} → ${at(after, 'breakout')}). It also lowers the risk of a cash crunch, and you'll come across more ideas for businesses to start.` +
         `${c.level < total ? ` Finish it to be offered the ${D().COURSES[c.level].name} later.` : ' It\'s the last class.'}`,
       data: { level: c.level, cost: c.cost },
       choices: [{ id: 'enroll', label: `Enroll (${money(c.cost)})`, style: 'primary' }, { id: 'decline', label: 'Not now' }],
@@ -725,8 +725,8 @@
     collectible: 'Collectibles produce no income. Their value depends entirely on what the next buyer will pay.'
   };
 
-  function dealCard(state, p, rng) {
-    const deal = MMS.Deals.generate(state, p, rng);
+  function dealCard(state, p, rng, deal) {
+    deal = deal || MMS.Deals.generate(state, p, rng);
     if (deal.cat === 'tip') return tipCard(state, p, rng);
     const lessonKey = deal.cat === 'business' && deal.kind === 'side' ? 'side' : deal.founded ? 'founded' : deal.cat;
     return card(state, {
@@ -816,6 +816,8 @@
     let deals = 0;
     if (rng.chance(0.55 + (karma ? 0.15 : 0) + (econ === 'recession' ? 0.05 : 0))) deals = rng.chance(karma ? 0.3 : 0.2) ? 2 : 1;
     for (let i = 0; i < deals; i++) cards.push(dealCard(state, p, rng));
+    // Founder skill brings extra ideas for businesses to start.
+    if (rng.chance(MMS.Deals.ideaChance(p))) cards.push(dealCard(state, p, rng, MMS.Deals.generateIdea(state, p, rng)));
 
     if (p.karmaTurns > 0) p.karmaTurns--;
     if (p.network.conferenceTurns > 0) p.network.conferenceTurns--;

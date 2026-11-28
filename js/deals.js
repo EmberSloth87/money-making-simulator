@@ -28,6 +28,31 @@
     return build(state, p, rng, t, size);
   }
 
+  /**
+   * Founder skill (classes plus experience) brings extra ideas for businesses to start, on top of the usual deals.
+   * Chance per turn of one: 4.5% per point of skill (none untrained, 13.5% with all three classes, 18% at skill 4).
+   * Without training about 0.1 start-a-business deals show up per turn, so each point adds about 45% more.
+   */
+  const IDEA_CHANCE_PER_SKILL = 0.045;
+  function ideaChance(p) {
+    if (p.retired || !p.founder) return 0;
+    return IDEA_CHANCE_PER_SKILL * C().founderSkill(p);
+  }
+
+  /** A start-a-business idea, sized to what the player could plausibly afford. */
+  function generateIdea(state, p, rng) {
+    const { clamp } = C();
+    const cap = capacity(state, p);
+    const sizes = [['small', 1], ['medium', clamp(cap / 30000, 0.15, 1.2)], ['big', clamp(cap / 120000, 0.05, 1.2)]];
+    const size = rng.weighted(sizes, (s) => s[1])[0];
+    const pool = D().DEALS.filter((t) => t.founded && t.sizes.includes(size));
+    const t = rng.weighted(pool, (x) => x.w);
+    const deal = build(state, p, rng, t, size);
+    deal.idea = true;
+    deal.desc = `A business idea you spotted thanks to your founder training and experience. ${deal.desc}`;
+    return deal;
+  }
+
   function build(state, p, rng, t, size) {
     switch (t.cat) {
       case 'realestate': return buildRealEstate(state, p, rng, t, size);
@@ -434,6 +459,7 @@
   }
 
   MMS.Deals = {
+    ideaChance, generateIdea, IDEA_CHANCE_PER_SKILL,
     generate, build, purchase, capacity, sellProperty, sellBusiness, sellCollectible, sellNote, analyze, METRIC_HELP,
     rentFor, homeListings, homePurchaseTerms, buyHome, sellHome, DOWN_OPTIONS, MAX_DTI
   };

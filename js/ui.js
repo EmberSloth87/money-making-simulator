@@ -368,9 +368,9 @@
             </select></label>
           <label class="opt"><span>Freedom goal</span>
             <select data-setup="multiple">
-              <option value="1.5" ${sel(1.5, st.multiple)}>Passive income ≥ 1.5× expenses (shorter game)</option>
-              <option value="2" ${sel(2, st.multiple)}>Passive income ≥ 2× expenses (standard)</option>
-              <option value="3" ${sel(3, st.multiple)}>Passive income ≥ 3× expenses (marathon)</option>
+              <option value="1" ${sel(1, st.multiple)}>Passive income ≥ 1× expenses (lightning round)</option>
+              <option value="1.5" ${sel(1.5, st.multiple)}>Passive income ≥ 1.5× expenses (quick round)</option>
+              <option value="2" ${sel(2, st.multiple)}>Passive income ≥ 2× expenses (normal round)</option>
             </select></label>
           <label class="opt"><span>Random seed <small class="muted">(optional — the same seed deals the same game)</small></span>
             <input data-setup="seed" value="${esc(st.seed)}" placeholder="leave blank for a random game" maxlength="40"></label>
@@ -620,12 +620,118 @@
       ${borrowAmt <= limit ? `<button class="btn sm" data-action="borrow-buy" data-card="${c.id}">🏦 Borrow ${money(borrowAmt)} &amp; buy</button>` : ''}</div>`;
   }
 
+  /** What you'd give up and what you'd get: the asset's numbers next to the buyer's offer. */
+  function freedomImpact(p, lostCashflow, net) {
+    const s = C.summarize(S, p);
+    const after = s.passive - lostCashflow;
+    return `<div class="impact">If you sell: passive income ${money(s.passive)} → <b>${money(after)}</b>/mo · freedom meter ${pct(s.progress, 0)} → <b>${pct(s.target > 0 ? Math.max(0, after) / s.target : 0, 0)}</b> · cash ${money(p.cash)} → <b>${money(p.cash + net)}</b></div>`;
+  }
+
+  function offerMetrics(list) {
+    return `<div class="metrics">${list.map((m) => `<div class="metric ${m.tone || ''}"><span>${esc(m.label)} ${tip(m.help)}</span><b>${esc(m.value)}</b></div>`).join('')}</div>`;
+  }
+
+  function offerBody(c, p) {
+    if (c.type === 'propoffer') {
+      const pr = p.properties.find((x) => x.id === c.data.propId);
+      if (!pr) return '';
+      const sale = C.propertySale(S, pr);
+      const cf = C.propertyCashflow(pr);
+      const offer = c.data.offer;
+      const fees = offer * (pr.land ? 0.03 : 0.06);
+      const net = offer - fees - sale.loan;
+      const gain = net - pr.cost;
+      const kind = pr.land ? 'Land' : pr.str ? 'Short-term rental' : `Rental${pr.units > 1 ? ` · ${pr.units} units` : ''}`;
+      const asset = kv('Type', kind) + kv('Bought', `Month ${pr.boughtRound} for ${money(pr.purchasePrice)}`)
+        + kv('Your cash invested', money(pr.cost), '', 'The down payment (or full price) you paid out of pocket.')
+        + kv('Market value now', `${money(sale.value)} (${spct(sale.value / pr.purchasePrice - 1)})`)
+        + (pr.mortgage ? kv('Mortgage balance', `${money(sale.loan)} @ ${pr.mortgage.apr.toFixed(2)}%`) : '')
+        + kv('Equity', money(sale.value - sale.loan), '', 'Market value minus what you still owe on the mortgage.')
+        + (pr.land ? '' : kv('Rent', `${money(pr.rent)}/mo`))
+        + kv(pr.land ? 'Property taxes' : 'Operating expenses', `−${money(pr.opex)}/mo`)
+        + (pr.mortgage ? kv('Mortgage payment', `−${money(pr.mortgage.payment)}/mo`) : '')
+        + kv('Net monthly cashflow', signed(cf), toneOf(cf) + ' strong');
+      const deal = kv('Offer', `${money(offer)} (${spct(offer / sale.value - 1)} vs. market)`)
+        + kv(`Selling costs (${pr.land ? 3 : 6}%)`, `−${money(fees)}`)
+        + (sale.loan ? kv('Pay off mortgage', `−${money(sale.loan)}`) : '')
+        + kv('You pocket', money(net), 'strong')
+        + kv('Profit vs. cash invested', `${signed(gain)} (${spct(pr.cost > 0 ? gain / pr.cost : 0, 0)})`, toneOf(gain))
+        + kv('Selling at market instead', `${money(sale.net)} (offer nets ${money(Math.abs(net - sale.net))} ${net >= sale.net ? 'more' : 'less'})`, '', 'What you would net listing it yourself at today\'s market value.');
+      const equity = sale.value - sale.loan;
+      const metrics = [
+        { label: 'Return on equity', value: equity > 0 ? `${pct(cf * 12 / equity)}/yr` : '—', tone: cf > 0 ? 'good' : 'bad', help: 'Yearly cashflow divided by your equity: what the money tied up in this property earns you each year. Compare it with what the cash could earn elsewhere.' },
+        { label: 'Years of cashflow', value: cf > 0 ? `${(net / (cf * 12)).toFixed(1)} yrs` : 'n/a', tone: '', help: 'How many years of this property\'s cashflow the sale proceeds equal (ignoring future rent increases and price changes).' }
+      ];
+      return `<h4>${esc(pr.icon)} Your ${esc(pr.name)}</h4><div class="kv-grid">${asset}</div>
+        <h4>The offer</h4><div class="kv-grid">${deal}</div>${offerMetrics(metrics)}${freedomImpact(p, cf, net)}`;
+    }
+    if (c.type === 'bizoffer') {
+      const b = p.businesses.find((x) => x.id === c.data.bizId);
+      if (!b) return '';
+      const profit = C.businessProfit(b);
+      const cf = C.businessCashflow(b);
+      const sale = C.businessSale(b);
+      const offer = c.data.offer;
+      const net = offer - sale.loan;
+      const gain = net - b.cashInvested;
+      const tier = b.founded && b.tier ? D.VENTURE_TIERS.find((t) => t.id === b.tier) : null;
+      const kind = b.kind === 'side' ? 'Side project' : b.founded ? 'Self-started business' : 'Business';
+      const asset = kv('Type', `${kind}${tier ? ` · ${tier.icon} ${esc(tier.label)}` : ''}`)
+        + kv('Bought', `Month ${b.boughtRound} for ${money(b.invested)}`)
+        + kv('Your cash invested', money(b.cashInvested))
+        + kv('Risk', esc(b.risk || '—'))
+        + kv('Performance', `${Math.round(b.performance * 100)}%`, '', '100% = normal. Business income drifts up and down from month to month.')
+        + kv('Monthly profit', `${money(profit)}/mo`)
+        + (b.loan ? kv('Loan balance', `${money(sale.loan)} @ ${b.loan.apr.toFixed(2)}%`) + kv('Loan payment', `−${money(b.loan.payment)}/mo`) : '')
+        + kv('Net monthly cashflow', signed(cf), toneOf(cf) + ' strong')
+        + kv('Estimated value', money(sale.value), '', 'Roughly what you could sell it for on your own today.');
+      const deal = kv('Offer', money(offer))
+        + (sale.loan ? kv('Pay off loan', `−${money(sale.loan)}`) : '')
+        + kv('You pocket', money(net), 'strong')
+        + kv('Profit vs. cash invested', `${signed(gain)} (${spct(b.cashInvested > 0 ? gain / b.cashInvested : 0, 0)})`, toneOf(gain))
+        + kv('Selling on your own instead', `${money(sale.net)} (offer nets ${money(Math.abs(net - sale.net))} ${net >= sale.net ? 'more' : 'less'})`);
+      const metrics = [
+        { label: 'Profit multiple', value: `${(offer / Math.max(1, profit * 12)).toFixed(1)}×`, tone: '', help: 'Offer ÷ yearly profit. Small businesses usually sell for 2–5× — a higher multiple means the buyer is paying for more years of profit.' },
+        { label: 'Years of cashflow', value: cf > 0 ? `${(net / (cf * 12)).toFixed(1)} yrs` : 'n/a', tone: '', help: 'How many years of this business\'s cashflow (after loan payments) the money you pocket equals.' }
+      ];
+      return `<h4>${esc(b.icon)} ${esc(b.name)}</h4><div class="kv-grid">${asset}</div>
+        <h4>The offer</h4><div class="kv-grid">${deal}</div>${offerMetrics(metrics)}${freedomImpact(p, cf, net)}`;
+    }
+    if (c.type === 'homeoffer') {
+      if (!p.home) return '';
+      const sale = C.homeSale(S, p);
+      const m = C.homeMortgage(p);
+      const offer = c.data.offer;
+      const fees = offer * 0.06;
+      const net = offer - fees - sale.loan;
+      const ownCost = p.expenses.housing + (m ? m.payment : 0);
+      const rent = Deals.rentFor(sale.value);
+      const rentVs = (r) => `${money(r)}/mo (${r <= ownCost ? `${money(ownCost - r)} less` : `${money(r - ownCost)} more`} than owning)`;
+      const asset = kv(p.home.boughtRound ? 'Bought' : 'Owned since', p.home.boughtRound ? `Month ${p.home.boughtRound} for ${money(p.home.purchasePrice)}` : `the start (worth ${money(p.home.purchasePrice)})`)
+        + kv('Market value now', `${money(sale.value)} (${spct(sale.value / p.home.purchasePrice - 1)})`)
+        + (m ? kv('Mortgage balance', `${money(m.balance)} @ ${m.apr.toFixed(2)}%`) : '')
+        + kv('Equity', money(sale.value - sale.loan))
+        + kv('Taxes, insurance & upkeep', `−${money(p.expenses.housing)}/mo`)
+        + (m ? kv('Mortgage payment', `−${money(m.payment)}/mo`) : '')
+        + kv('Monthly cost of owning', `−${money(ownCost)}/mo`, 'strong');
+      const deal = kv('Offer', `${money(offer)} (${spct(offer / sale.value - 1)} vs. market)`)
+        + kv('Selling costs (6%)', `−${money(fees)}`)
+        + (sale.loan ? kv('Pay off mortgage', `−${money(sale.loan)}`) : '')
+        + kv('You pocket', money(net), 'strong')
+        + kv('Similar rental', rentVs(rent), toneOf(ownCost - rent))
+        + kv('Smaller rental', rentVs(rent * 0.7), toneOf(ownCost - rent * 0.7));
+      return `<h4>🏠 Your home</h4><div class="kv-grid">${asset}</div><h4>The offer</h4><div class="kv-grid">${deal}</div>`;
+    }
+    return '';
+  }
+
   function renderEventItem(c, p) {
     return `<div class="event tone-${c.tone} ${c.resolved ? 'done' : ''}">
       <div class="ev-icon" aria-hidden="true">${esc(c.icon)}</div>
       <div class="ev-body">
         <div class="ev-title">${esc(c.title)}</div>
         <div class="ev-text">${esc(c.text)}</div>
+        ${!c.resolved ? offerBody(c, p) : ''}
         ${c.outcome ? `<div class="ev-outcome">✔ ${esc(c.outcome)}</div>` : ''}
         ${!c.resolved ? `<div class="btn-row">${choiceButtons(c, p)}</div>` : ''}
         ${c.lesson ? `<div class="lesson">💡 ${esc(c.lesson)}</div>` : ''}
@@ -1115,8 +1221,9 @@
     else if (next) action = `📬 Classes are offered in order. Watch for an invitation to the <b>${esc(next.icon)} ${esc(next.name)}</b> (${money(next.cost)}) — it pops up at random, more often as your founder skill grows.`;
     else action = '🎓 You\'ve finished every class.';
     const compare = next && !f.course ? C.founderSkill(p) + 1 : null;
-    return `<div class="card"><h3>🧑‍💼 Entrepreneurship ${tip('Founder skill only affects businesses you start from scratch (the ones marked "Start a business"). Businesses you buy already have customers and a track record.')}</h3>
+    return `<div class="card"><h3>🧑‍💼 Entrepreneurship ${tip('Founder skill only affects businesses you start from scratch (the ones marked "Start a business"): better odds, and more of those ideas among your deals. Businesses you buy already have customers and a track record.')}</h3>
       <p>Founder skill: <b>${skillText(p)}</b> — ${f.level} of ${D.COURSES.length} classes finished, plus ${Math.round(xp * 100) / 100} of 1 point of experience. ${esc(history)}</p>
+      <p class="small muted">💡 Ideas for businesses to start show up ${MMS.Deals.ideaChance(p) > 0 ? `more often thanks to your skill: an extra one about ${pct(MMS.Deals.ideaChance(p), 0)} of turns` : 'at the usual rate; each class makes extra ones more common'}.</p>
       <ol class="course-list">${steps}</ol>
       <div class="small muted">Launch odds for a business you start from scratch${compare != null ? ' — now → after the next class' : ''}:</div>
       ${ventureOddsHtml(p, compare)}
@@ -1580,11 +1687,12 @@
     else footer = choiceButtons(c, p).replace(/ sm"/g, '"');
     let body = `<p class="lead">${esc(c.text)}</p>`;
     if (c.kind === 'deal') body += dealBody(c.deal, p) + affordHelp(c, p);
+    if (!c.resolved) body += offerBody(c, p);
     if (c.type === 'expense') body += `<div class="note">You have ${money(p.cash)} in cash.${p.cash < c.data.cost ? ' Not enough — it will have to go on a credit card.' : ''}</div>`;
     if (c.lesson) body += `<div class="lesson">💡 ${esc(c.lesson)}</div>`;
     const kindLabel = c.kind === 'deal' ? '🤝 Deal opportunity' : c.type === 'expense' ? 'Unavoidable expense' : c.required ? 'You must decide' : '';
     return {
-      title: c.title, icon: c.icon, tone: c.tone, wide: c.kind === 'deal',
+      title: c.title, icon: c.icon, tone: c.tone, wide: c.kind === 'deal' || ['propoffer', 'bizoffer', 'homeoffer'].includes(c.type),
       dismissible: !c.required,
       body: (kindLabel ? `<div class="eyebrow">${kindLabel}</div>` : '') + body,
       footer
@@ -1752,7 +1860,7 @@
         <h3>💰 Ways to make money</h3><ul>
           <li><b>Stocks</b> — 12 fictional investments, from a steady index fund and bonds to big tech, AI, healthcare, a grocery chain, energy, a REIT, gold, crypto and a penny stock. Each has its own volatility, and only dividends count as passive income.</li>
           <li><b>Real estate</b> — condos, houses, duplexes, triplexes and fourplexes, apartment complexes, vacation rentals, fixer-uppers, commercial buildings and land. Most use a mortgage; check the cashflow after all costs.</li>
-          <li><b>Businesses</b> — buy an established one (vending and ATM routes, laundromats, car washes, franchises, partnerships…) with a known profit, or <b>start one from scratch</b> (an online store, a food truck, a café, a boutique, a restaurant…). Self-started businesses are cheaper but risky: when one opens it may never get going, struggle, do OK or take off, and in its first couple of years a <b>cash crunch</b> can force you to put in more money or close it. Entrepreneurship classes, offered as pop-ups in order (workshop, then certificate, then accelerator), improve your odds; your progress is in the Portfolio tab.</li>
+          <li><b>Businesses</b> — buy an established one (vending and ATM routes, laundromats, car washes, franchises, partnerships…) with a known profit, or <b>start one from scratch</b> (an online store, a food truck, a café, a boutique, a restaurant…). Self-started businesses are cheaper but risky: when one opens it may never get going, struggle, do OK or take off, and in its first couple of years a <b>cash crunch</b> can force you to put in more money or close it. Entrepreneurship classes, offered as pop-ups in order (workshop, then certificate, then accelerator), improve your odds and bring you more ideas for businesses to start; your progress is in the Portfolio tab.</li>
           <li><b>Side projects, startups, lending notes and collectibles</b> — from cheap lottery tickets to steady interest.</li>
           <li><b>CDs</b> — in the Savings &amp; CDs tab, lock cash up for 3 months to 5 years at a fixed, insured rate. Rates follow the central bank, vary by bank and by term, and change every month. Take the interest monthly (it counts as passive income) or let it compound; cashing out early costs 3–12 months of interest.</li></ul>
         <h3>😨 Fear &amp; Greed</h3><p>Investor mood swings between <b>extreme fear</b> and <b>extreme greed</b> (the index in the top bar, 0–100). Rising prices and exciting news make investors greedy: stocks — crypto and speculative names most of all — get an extra push up and the market calms down, but bubbles and crashes become more likely. Falling prices and scary news make them fearful: stocks get pushed down, bonds and gold get bid up and swings get bigger. Moves driven by mood alone fade over the following months.</p>

@@ -257,3 +257,33 @@ test('self-started deals show up labeled and carry their risk', () => {
     assert.equal(Deals.analyze(d).verdict.label, 'High risk');
   }
 });
+
+test('founder skill brings extra start-a-business ideas on top of the usual deals', () => {
+  const s = newGame(1);
+  const p = s.players[0];
+  assert.equal(Deals.ideaChance(p), 0, 'an untrained beginner sees only the usual mix');
+  const perTurn = () => {
+    const rng = RNG.makeRng(s);
+    let founded = 0, other = 0, ideas = 0;
+    for (let i = 0; i < 3000; i++) {
+      s.turn = { cards: [] };
+      EV.generate(s, p, rng);
+      for (const c of s.turn.cards.filter((x) => x.type === 'deal')) {
+        if (c.deal.founded) founded++; else other++;
+        if (c.deal.idea) { ideas++; assert.ok(c.deal.founded, 'ideas are always businesses to start'); }
+      }
+    }
+    return { founded: founded / 3000, other: other / 3000, ideas };
+  };
+  const before = perTurn();
+  assert.equal(before.ideas, 0);
+  p.founder.level = 3;
+  const after = perTurn();
+  assert.ok(after.founded > before.founded * 1.8, `more ideas with all three classes (${before.founded} → ${after.founded} a turn)`);
+  assert.ok(after.ideas > 0, 'some are credited to your training');
+  assert.ok(Math.abs(after.other - before.other) < 0.08, `other deals are not crowded out (${before.other} → ${after.other})`);
+  p.founder.level = 0; p.founder.xp = 1;
+  assert.ok(Deals.ideaChance(p) > 0, 'experience counts too');
+  p.retired = true;
+  assert.equal(Deals.ideaChance(p), 0, 'no new ideas in retirement');
+});
