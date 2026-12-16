@@ -23,7 +23,8 @@
     chartMetric: 'netWorth',
     logFilter: 'all',
     expand: {},
-    opt: { sec: 'idx', kind: 'call', strike: 2, months: 3, contracts: 1 },
+    opt: { sec: 'idx', kind: 'call', strike: 2, months: 3, contracts: 1 }, // kind: call, put, straddle, wcall, wput or short
+    dealView: null, // id of the deal whose pop-up is showing the player's financial statement
     cd: { id: 'online-12', payout: 'monthly', amount: '' },
     trade: null,    // the trade being put together in the Trade tab (see tradeDraft)
     botRecap: [],   // recent computer turns, each tagged with a sequence number
@@ -483,9 +484,7 @@
 
   function renderTurnBar(p) {
     const req = S.turn.cards.find((c) => c.required && !c.resolved);
-    const deals = S.turn.cards.filter((c) => c.kind === 'deal' && !c.resolved).length;
-    const hint = req ? (req.type === 'expense' ? `⚠️ Decide how to pay for “${esc(req.title)}” first` : `⚠️ Make a decision on “${esc(req.title)}” first`)
-      : deals ? `🤝 ${plural(deals, 'deal')} still on the table — they expire when you end your turn`
+    const hint = req ? (req.type === 'expense' ? `⚠️ Decide how to pay for “${esc(req.title)}” first` : req.kind === 'deal' ? `🤝 Buy or pass on “${esc(req.title)}” first` : `⚠️ Make a decision on “${esc(req.title)}” first`)
       : 'Trade stocks, pay off debt or review your portfolio — then end your turn.';
     return `<div class="turnbar" style="--pc:${p.color}">
       <div class="tb-who"><span class="chip-av">${esc(p.emoji)}</span><b>${esc(p.name)}</b><span class="muted">· Month ${S.round}</span></div>
@@ -513,7 +512,7 @@
     if (p.children) badges.push(['neutral', `👶 ${plural(p.children, 'kid')}`]);
     if (p.network && p.network.club) badges.push(['good', `🥂 ${p.network.club.name}`]);
     if (p.network && p.network.conferenceTurns > 0) badges.push(['good', `🎤 Conference contacts · ${plural(p.network.conferenceTurns, 'turn')}`]);
-    const nOpts = (p.options || []).length, nShorts = Object.keys(p.shorts || {}).length;
+    const nOpts = (p.options || []).length + (p.written || []).length, nShorts = Object.keys(p.shorts || {}).length;
     if (nOpts || nShorts) badges.push(['neutral', `🎯 ${[nOpts ? plural(nOpts, 'option') : '', nShorts ? plural(nShorts, 'short') : ''].filter(Boolean).join(' · ')}`]);
     const progress = Math.min(1, s.progress);
     const ex = ui.expand;
@@ -856,8 +855,9 @@
         <td class="num">${money(sec.price, 2)}</td>
         <td class="num ${toneOf(ch)}">${spct(ch)}</td>
         <td class="num ${toneOf(yr)}"><b>${spct(yr)}</b></td>
-        <td class="spark-cell">${sparkline(sec.history.slice(-13))}</td>
+        <td class="spark-cell">${sparkline(sec.history.slice(-13), 76)}</td>
         <td>${riskDots(sec)}</td>
+        <td>${valTag(sec)}</td>
         <td class="num">${y > 0 ? `${pct(y)}<br><span class="muted small">${money(sec.div, 3)}/sh/mo</span>` : '<span class="muted">—</span>'}</td>
         <td class="num">${h ? `${h.shares.toLocaleString('en-US')} sh<br><span class="small">${money(value)} <span class="${toneOf(gain)}">(${spct(h.costBasis ? gain / h.costBasis : 0, 0)})</span></span>` : '<span class="muted">—</span>'}</td>
         <td class="trade">${S.phase === 'turn' && !p.finished ? `<input type="number" min="1" step="1" inputmode="numeric" class="qty" id="qty-${id}" placeholder="Qty" aria-label="Shares of ${esc(sec.ticker)}">
@@ -870,7 +870,7 @@
       <div class="card-head"><h3>📈 Stock market</h3><div class="muted small">Cash: <b>${money(p.cash)}</b> · Stocks: <b>${money(s.stocksValue)}</b> · Dividends: <b>${money(s.dividends)}/mo</b></div></div>
       <p class="muted small">Prices update once a month, after every player has had a turn — so this month's prices are the same for everyone. Click any investment for its full chart and risk statistics. ${md.icon} Volatility right now: <b>${md.label.toLowerCase()}</b> · ${fngNow.icon} Investor mood: <b>${esc(fngNow.label.toLowerCase())}</b> (Fear &amp; Greed ${fngNow.value}).</p>
       <div class="table-wrap"><table class="data market">
-        <thead><tr><th>Investment</th><th class="num">Price</th><th class="num">1 mo ${tip('Price change since last month.')}</th><th class="num">1 yr ${tip('Price change over the last 12 months — the longer-term trend. (Dividends are paid on top.)')}</th><th>1-year trend</th><th>Risk ${tip('Based on volatility: how much the price typically swings. More dots = bigger swings, both up and down.')}</th><th class="num">Dividend ${tip('Dividend yield: yearly dividends ÷ price. Paid to you every payday as passive income.')}</th><th class="num">You own</th><th>Trade</th></tr></thead>
+        <thead><tr><th>Investment</th><th class="num">Price</th><th class="num">1 mo ${tip('Price change since last month.')}</th><th class="num">1 yr ${tip('Price change over the last 12 months — the longer-term trend. (Dividends are paid on top.)')}</th><th>Trend ${tip('Price over the last 12 months.')}</th><th>Risk ${tip('Based on volatility: how much the price typically swings. More dots = bigger swings, both up and down.')}</th><th>Value ${tip('Is the price cheap or expensive compared with what the business earns? P/E = price ÷ yearly earnings per share. Gold and crypto earn nothing, so they are compared with their long-run trend instead. Click an investment for the full valuation.')}</th><th class="num">Dividend ${tip('Dividend yield: yearly dividends ÷ price. Paid to you every payday as passive income.')}</th><th class="num">You own</th><th>Trade</th></tr></thead>
         <tbody>${rows}</tbody></table></div>
     </div>
     ${renderFearGreed()}
@@ -881,6 +881,7 @@
         <li><span>🔄</span><span><b>The economy matters.</b> In recessions, cyclical stocks (EVs, AI, penny stocks) fall hardest while groceries, healthcare, bonds and gold hold up.</span></li>
         <li><span>🏛️</span><span><b>Interest rates move bonds.</b> When rates rise, bond and REIT prices fall — and their payouts slowly rise.</span></li>
         <li><span>😨</span><span><b>Mood swings move prices.</b> Fear and greed push prices further than the news alone would — and those mood-driven moves tend to fade. "Be fearful when others are greedy, and greedy when others are fearful."</span></li>
+        <li><span>📏</span><span><b>Price vs. value.</b> Each stock has a fair value based on its earnings. Mood and hype push prices away from it, and over time they tend to drift back — so overvalued stocks tend to lag and undervalued ones tend to catch up. Check the Valuation column.</span></li>
         <li><span>💸</span><span><b>Growth vs. income.</b> Most stocks pay little or no dividend, so they won't help your freedom meter until you sell them and buy income-producing assets.</span></li>
       </ul></div>`;
   }
@@ -911,6 +912,95 @@
         <div class="kv-grid">${kv('A month ago', moodAt(ago(1)))}${kv('A year ago', moodAt(ago(12)))}${kv('Volatility gauge', `${mood(m.fear).icon} ${mood(m.fear).label}`, '', 'How wild price swings are right now (like the VIX). Fear makes it jumpier; greed calms it.')}</div></div>
         <div>${chart}</div></div>
       <div class="lesson">💡 <b>Fear and greed are contagious.</b> When prices rise, people pile in so they don't miss out (FOMO), pushing prices higher still; when prices fall, they panic and sell. Those mood-driven moves usually reverse, so buying in a panic and staying cautious in a euphoria has worked better than following the crowd.</div></div>`;
+  }
+
+  // ---------------------------------------------------------------- Valuation
+  const METRIC_NAMES = { pe: 'P/E', pffo: 'P/FFO', ps: 'P/S' };
+  const PER_SHARE = {
+    pe: ['Earnings per share', 'Profit per share over the last 12 months.'],
+    pffo: ['FFO per share', 'Funds from operations: a REIT\'s rent profits before property depreciation — how REITs measure earnings.'],
+    ps: ['Sales per share', 'Revenue per share over the last 12 months. The company is losing money, so there are no earnings to compare.']
+  };
+
+  const VAL_SHORT = { deep: 'Very cheap', under: 'Cheap', fair: 'Fair', over: 'Pricey', xover: 'Very pricey' };
+  /** Compact valuation for the market table. */
+  function valTag(sec) {
+    const v = M.valuation(S, sec);
+    if (!v) return '<span class="muted">—</span>';
+    if (v.metric === 'bond') return `<span class="small">Yield ${pct(v.yield)}</span><br><span class="muted small">rate ${pct(v.rate, 2)}</span>`;
+    const trend = v.metric === 'trend';
+    const head = trend ? `${spct(v.premium, 0)} trend` : `${METRIC_NAMES[v.metric]} ${v.multiple.toFixed(v.multiple < 10 ? 1 : 0)}`;
+    const why = trend
+      ? `${v.band.trend}. ${sec.ticker} earns nothing, so it has no fair value — this compares the price with its long-run trend (${money(v.fairPrice, 2)}).`
+      : `${v.band.label}. Fair value about ${money(v.fairPrice, 2)} (normal ${METRIC_NAMES[v.metric]} ${v.fairMultiple.toFixed(1)}); the price is ${spct(v.premium, 0)} ${v.premium >= 0 ? 'above' : 'below'} it.`;
+    return `<span class="small">${esc(head)}</span><br><span class="val-tag ${v.band.tone}" data-tip="${esc(why)}">${VAL_SHORT[v.band.id]}</span>`;
+  }
+
+  /** A gauge from deeply undervalued (left) to very overvalued (right). Band edges sit at 20/40/60/80%. */
+  function valGauge(premium) {
+    const pts = [[-0.5, 0], [-0.25, 20], [-0.08, 40], [0.08, 60], [0.25, 80], [0.6, 100]];
+    let pos = premium <= pts[0][0] ? 0 : 100;
+    for (let i = 1; i < pts.length; i++) {
+      if (premium <= pts[i][0]) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i]; pos = y0 + (premium - x0) / (x1 - x0) * (y1 - y0); break; }
+    }
+    const labels = ['Deeply undervalued', 'Undervalued', 'Fair', 'Overvalued', 'Very overvalued'];
+    return `<div class="fng-gauge" role="meter" aria-valuemin="-50" aria-valuemax="60" aria-valuenow="${Math.round(premium * 100)}" aria-label="Price compared with fair value">
+      <div class="fng-bar val-bar"><span class="fng-needle" style="left:${Math.max(0, Math.min(100, pos)).toFixed(1)}%"><b>${spct(premium, 0)}</b></span></div>
+      <div class="fng-labels">${labels.map((l) => `<span>${l}</span>`).join('')}</div></div>`;
+  }
+
+  /** The valuation part of a stock's detail pop-up. */
+  function valuationSection(sec) {
+    const v = M.valuation(S, sec);
+    if (!v) return '';
+    if (v.metric === 'bond') {
+      return `<h4>📏 Valuation</h4>
+        <div class="kv-grid">${kv('Yield', pct(v.yield), '', 'Yearly payouts ÷ price: what the fund pays you per $1 invested.')}${kv('Central bank rate', pct(v.rate, 2))}
+          ${kv('Yield minus the rate', spct(v.spread, 2), toneOf(v.spread))}${kv('Duration', `about ${v.duration.toFixed(0)} years`, '', 'Roughly how many percent the price moves for each 1-point change in interest rates (in the opposite direction).')}</div>
+        <div class="lesson">💡 Bonds have no earnings to value: their price is set by interest rates. When rates rise, new bonds pay more, so existing bonds fall until their yield catches up. If rates hold steady, the yield is roughly what you'll earn.</div>`;
+    }
+    const trend = v.metric === 'trend';
+    const name = METRIC_NAMES[v.metric];
+    const hist = v.history;
+    const values = hist.map((g, i) => ({ x: i - (hist.length - 1), y: Math.exp(g) - 1 }));
+    const chart = values.length > 2 ? lineChart(`val-${sec.id}`, [{ name: trend ? 'Price vs. trend' : 'Price vs. fair value', color: D.COLORS[4], values }], {
+      label: `${sec.name}: price compared with ${trend ? 'its long-run trend' : 'fair value'} over time`, height: 160,
+      yFmt: (y) => spct(y, 0), xFmt: (x) => (x === 0 ? 'now' : `${x} mo`), ref: { y: 0, label: trend ? 'trend' : 'fair value' }
+    }) : '';
+    const pullHelp = `About ${pct(v.closed, 0)} of a gap between price and ${trend ? 'trend' : 'fair value'} tends to close in a year. This is roughly what that adds to (or takes from) the usual return over the next 12 months — on average, not a promise.`;
+    let rows;
+    if (trend) {
+      rows = kv('Long-run trend price', money(v.fairPrice, 2), 'strong', 'Where the price would be had it followed its long-run growth path (adjusted for interest rates).')
+        + kv('Price vs. trend', spct(v.premium, 0), toneOf(-v.premium))
+        + kv('Typical distance from trend', `±${pct(v.typical, 0)}`, '', 'About two years in three, the price is within this distance of its trend.')
+        + kv('Pull on the next year\'s return', spct(v.pull, 1), toneOf(v.pull), pullHelp);
+    } else {
+      const ps = PER_SHARE[v.metric];
+      rows = kv(`${name} ratio`, `${v.multiple.toFixed(1)}×`, 'strong', `Price ÷ ${ps[0].toLowerCase()}: how many dollars investors pay for each $1 of ${v.metric === 'ps' ? 'yearly sales' : 'yearly profit'}.`)
+        + kv(`Normal ${name} for ${esc(sec.ticker)}`, `${v.fairMultiple.toFixed(1)}×`, '', `What investors usually pay at today's interest rates (${v.baseMultiple}× at about 4%). Faster growers earn higher multiples; higher interest rates push multiples down.`)
+        + kv(ps[0], money(v.perShare, 2), '', ps[1]);
+      if (v.metric === 'pe' || v.metric === 'pffo') {
+        rows += kv(v.metric === 'pe' ? 'Earnings yield' : 'FFO yield', pct(1 / v.multiple), '', `The flip side of the ${name}: profit per $1 invested. Compare it with the ${S.market.rate.toFixed(2)}% central bank rate — the extra is your reward for taking stock-market risk.`);
+      }
+      if (v.metric === 'pe') {
+        rows += kv('Expected earnings growth', `${pct(v.growth, 0)}/yr`)
+          + kv('PEG ratio', (v.multiple / Math.max(0.5, v.growth * 100)).toFixed(2), '', 'P/E ÷ expected growth (in %). It adjusts the P/E for growth: around 1–2 is typical; well above 2 means you are paying a lot for each point of growth.');
+      }
+      if (v.metric === 'ps') rows += kv('Profits', 'Losing money', 'neg', 'With no profits there is no P/E, so investors compare the price with sales and hope profits come later.');
+      rows += kv('Fair value estimate', money(v.fairPrice, 2), 'strong', `${ps[0]} × the normal ${name}.`)
+        + kv('Price vs. fair value', spct(v.premium, 0), toneOf(-v.premium))
+        + kv('Pull on the next year\'s return', spct(v.pull, 1), toneOf(v.pull), pullHelp);
+    }
+    let lesson;
+    if (trend) lesson = `${esc(sec.name)} produces no earnings, so there is no "fair value" to calculate — only a long-run trend. Far above trend usually means hype; far below, panic. Both tend to fade over time, but nothing stops the price going further first.`;
+    else if (v.band.id === 'over' || v.band.id === 'xover') lesson = `<b>${esc(sec.ticker)} looks expensive.</b> Investors are paying ${spct(v.premium, 0)} more than its earnings normally justify. Expensive stocks can keep rising for a while, but they tend to do worse over the following years — and bad news hits them harder.`;
+    else if (v.band.id === 'under' || v.band.id === 'deep') lesson = `<b>${esc(sec.ticker)} looks cheap.</b> It trades ${spct(v.premium, 0)} below what its earnings normally justify. Cheap stocks tend to catch up over time — but a stock can also be cheap because its business really is in trouble.`;
+    else lesson = `<b>${esc(sec.ticker)} is priced about where its earnings suggest.</b> Its return from here should mostly come from earnings growth${sec.div > 0 ? ' and dividends' : ''}.`;
+    return `<h4>📏 Valuation — <span class="val-tag ${v.band.tone}">${esc(trend ? v.band.trend : v.band.label)}</span></h4>
+      ${valGauge(v.premium)}
+      <div class="kv-grid">${rows}</div>
+      ${chart}
+      <div class="lesson">💡 ${lesson} <i>"Price is what you pay; value is what you get."</i></div>`;
   }
 
   function stockDetail(id) {
@@ -958,6 +1048,7 @@
         <p>${esc(sec.desc)}</p>
         ${chart}
         <div class="kv-grid">${stats.map(([l, v, hlp]) => kv(esc(l), esc(v), '', hlp)).join('')}</div>
+        ${valuationSection(sec)}
         <div class="lesson">💡 <b>What a year might look like:</b> with ±${pct(sigmaM * Math.sqrt(12), 0)} volatility, a bad year (1 in 20) could see roughly <b>${spct(badYear, 0)}</b> and a great year <b>${spct(goodYear, 0)}</b>. Sensitivity to the economy: ${esc(cyc)}</div>
         ${pos}${trade}`,
       footer: '<button class="btn" data-action="close-modal">Close</button>'
@@ -965,38 +1056,108 @@
   }
 
   // ---------------------------------------------------------------- Options & short selling
-  const KIND_LABELS = { call: '📈 Call', put: '📉 Put', straddle: '↕️ Straddle', short: '🔻 Short sell' };
+  const KIND_LABELS = { call: '📈 Buy a call', put: '📉 Buy a put', straddle: '↕️ Buy a straddle', wcall: '💰 Sell a covered call', wput: '🛡️ Sell a cash-secured put', short: '🔻 Short sell' };
   const KIND_HELP = {
     call: 'The right to BUY 100 shares at the strike price until expiry. Pays off if the price rises above the strike.',
     put: 'The right to SELL 100 shares at the strike price until expiry. Pays off if the price falls below the strike — often used as insurance.',
     straddle: 'A call and a put at the same strike. Pays off if the price makes a big move in EITHER direction; loses if it sits still.',
+    wcall: 'Sell someone the right to buy 100 of YOUR shares at the strike. You collect the premium now and time decay works for you; if the price ends above the strike, your shares are sold at the strike.',
+    wput: 'Sell someone the right to sell you 100 shares at the strike. You collect the premium now and set aside the cash to buy them; if the price ends below the strike, you buy the shares at the strike.',
     short: 'Borrow shares and sell them now, hoping to buy them back cheaper later. Profits if the price falls — but losses are unlimited if it rises.'
   };
+  const optKind = (k) => (k === 'wcall' ? 'call' : k === 'wput' ? 'put' : k);
+  const isWrite = (k) => k === 'wcall' || k === 'wput';
+  /** A money amount that scales with the number of contracts (updated live as you type). */
+  const per = (amount, fmt) => `<span data-per="${amount}"${fmt ? ` data-fmt="${fmt}"` : ''}>${fmt === 'signed' ? signed(amount * (Number(ui.opt.contracts) || 1)) : money(amount * (Number(ui.opt.contracts) || 1))}</span>`;
 
-  function payoffChart(o, sec, q) {
+  function payoffChart(kind, sec, q) {
     const shares = O.CONTRACT; // per contract
     const spread = Math.min(0.8, Math.max(0.3, 2.5 * q.sigma * Math.sqrt(q.T)));
     const lo = Math.max(0.01, sec.price * (1 - spread)), hi = sec.price * (1 + spread);
+    const K = q.strike;
+    const pl = (x) => {
+      if (kind === 'wput') return (q.bid - O.intrinsic('put', x, K)) * shares;
+      if (kind === 'wcall') return (Math.min(x, K) - sec.price + q.bid) * shares; // your shares + the call you sold
+      return (O.intrinsic(kind, x, K) - q.ask) * shares;
+    };
     const values = [];
-    for (let i = 0; i <= 40; i++) {
-      const x = lo + (hi - lo) * i / 40;
-      values.push({ x, y: (O.intrinsic(o.kind, x, q.strike) - q.ask) * shares });
-    }
-    return `<div class="muted small">Profit or loss per contract if held to expiry, by ${esc(sec.ticker)}'s price that month (today ${money(sec.price, 2)}):</div>` + lineChart('payoff', [{ name: 'Profit / loss per contract', color: D.COLORS[2], values }], {
+    for (let i = 0; i <= 40; i++) { const x = lo + (hi - lo) * i / 40; values.push({ x, y: pl(x) }); }
+    const what = kind === 'wcall' ? `your 100 shares plus the call you sold (measured from today's ${money(sec.price, 2)})` : 'one contract';
+    return `<div class="muted small">Profit or loss for ${what} if held to expiry, by ${esc(sec.ticker)}'s price that month (today ${money(sec.price, 2)}):</div>` + lineChart('payoff', [{ name: 'Profit / loss per contract', color: D.COLORS[2], values }], {
       label: 'Profit or loss at expiry by share price', height: 200, area: true,
       yFmt: (v) => compact(v), xFmt: (x) => `${sec.ticker} at ${money(x, x < 10 ? 2 : 0)}`
     });
   }
 
+  const GREEK_HELP = {
+    iv: 'Implied volatility: the yearly swing the option price assumes. Higher IV = pricier options. It usually sits a little above the volatility the stock actually delivers, which is what option sellers earn on average.',
+    delta: 'Delta: how much the option\'s price moves when the stock moves $1. Also a rough guide to the chance it ends in the money.',
+    gamma: 'Gamma: how much delta itself changes when the stock moves $1. Big near the strike and close to expiry.',
+    theta: 'Theta (time decay): how much value the option loses over the next month if the stock price doesn\'t move. Bad for buyers, good for sellers.',
+    vega: 'Vega: how much the option\'s price changes if implied volatility rises 1 point. Options get pricier when markets get scared.',
+    rho: 'Rho: how much the option\'s price changes if interest rates rise 1 point. Usually small.',
+    pop: 'Probability of profit: the chance this trade makes money if held to expiry, based on implied volatility (the way brokers calculate it).'
+  };
+
+  /** The option chain: every strike for one expiry, with prices, implied volatility, greeks and odds. */
+  function optionChain(sec, kind, months, si, side) {
+    const strikes = O.strikes(sec);
+    const rel = (k) => (Math.abs(k / sec.price - 1) < 0.005 ? 'at the money' : `${spct(k / sec.price - 1, 0)}`);
+    const rows = strikes.map((K, i) => {
+      const q = O.quote(S, sec.id, kind, K, months);
+      const g = O.greeks(q);
+      const atm = Math.abs(K / sec.price - 1) < 0.005;
+      const itm = !atm && (kind === 'call' ? K < sec.price : kind === 'put' ? K > sec.price : false);
+      return `<tr class="pick ${i === si ? 'cur' : ''}" data-action="opt-strike" data-i="${i}" tabindex="0" aria-selected="${i === si}">
+        <td><b>${money(K, 2)}</b> <span class="muted small">${rel(K)}${itm ? ' · in the money' : ''}</span></td>
+        <td class="num">${money(q.bid, 2)}</td><td class="num">${money(q.ask, 2)}</td><td class="num">${pct(q.sigma, 0)}</td>
+        <td class="num">${g.delta.toFixed(2)}</td><td class="num">${g.gamma.toFixed(3)}</td><td class="num">${money(g.theta, 2)}</td>
+        <td class="num">${money(g.vega, 2)}</td><td class="num">${money(g.rho, 2)}</td>
+        <td class="num ${side === 'buy' ? 'strong' : ''}">${pct(O.probProfit(q, 'buy'), 0)}</td>
+        <td class="num ${side === 'sell' ? 'strong' : ''}">${kind === 'straddle' ? '—' : pct(O.probProfit(q, 'sell'), 0)}</td></tr>`;
+    }).join('');
+    const name = { call: 'Calls', put: 'Puts', straddle: 'Straddles (call + put)' }[kind];
+    return `<h4>⛓️ Option chain — ${esc(sec.ticker)} ${name.toLowerCase()}, expiring month ${S.round + months} ${tip('Every strike on offer for this expiry. Prices and greeks are per share; one contract is 100 shares. Click a row to pick that strike.')}</h4>
+      <div class="table-wrap"><table class="data chain"><thead><tr><th>Strike</th><th class="num">Bid ${tip('What you get when you SELL.')}</th><th class="num">Ask ${tip('What you pay when you BUY.')}</th>
+        <th class="num">IV ${tip(GREEK_HELP.iv)}</th><th class="num">Delta ${tip(GREEK_HELP.delta)}</th><th class="num">Gamma ${tip(GREEK_HELP.gamma)}</th><th class="num">Theta /mo ${tip(GREEK_HELP.theta)}</th>
+        <th class="num">Vega ${tip(GREEK_HELP.vega)}</th><th class="num">Rho ${tip(GREEK_HELP.rho)}</th><th class="num">POP buyer ${tip(GREEK_HELP.pop)}</th><th class="num">POP seller ${tip(GREEK_HELP.pop)}</th></tr></thead>
+        <tbody>${rows}</tbody></table></div>`;
+  }
+
+  /** The chosen contract's odds and greeks, as dollars for your whole position (buyers and sellers see opposite signs). */
+  function contractData(q, sec, side) {
+    const g = O.greeks(q);
+    const sg = side === 'sell' ? -1 : 1;
+    const sh = O.CONTRACT;
+    const exp = O.pricingVol(S, sec);
+    const tile = (label, value, sub, help) => `<div class="metric"><span>${label} ${tip(help)}</span><b>${value}</b>${sub ? `<span>${sub}</span>` : ''}</div>`;
+    const pop = O.probProfit(q, side);
+    return `<h4>📊 This contract ${tip('Per-share greeks are in the chain above. Here they are turned into dollars for your whole position, from your side of the trade.')}</h4>
+      <div class="metrics">
+        ${tile('Probability of profit', pct(pop, 0), side === 'sell' ? 'you keep at least part of the premium' : 'the move beats what you paid', GREEK_HELP.pop)}
+        ${q.kind === 'straddle' ? '' : tile('Chance it ends in the money', pct(O.probItm(q), 0), q.kind === 'call' ? `${sec.ticker} above ${money(q.strike, 2)}` : `${sec.ticker} below ${money(q.strike, 2)}`, 'In the money at expiry: the option is worth something. For a seller, that means paying out (or delivering/buying the shares).')}
+        ${tile('Implied volatility', `${pct(q.sigma, 0)}/yr`, `the stock is expected to swing about ${pct(exp, 0)}`, GREEK_HELP.iv)}
+        ${tile('Delta', (sg * g.delta).toFixed(2), `${per(sg * g.delta * sh, 'signed')} if ${esc(sec.ticker)} rises $1`, GREEK_HELP.delta)}
+        ${tile('Gamma', (sg * g.gamma).toFixed(3), 'change in delta per $1 move', GREEK_HELP.gamma)}
+        ${tile('Theta', `${per(sg * g.theta * sh, 'signed')}/mo`, sg > 0 ? 'time decay costs you this' : 'time decay pays you this', GREEK_HELP.theta)}
+        ${tile('Vega', `${per(sg * g.vega * sh, 'signed')}`, 'per +1 point of implied volatility', GREEK_HELP.vega)}
+        ${tile('Rho', `${per(sg * g.rho * sh, 'signed')}`, 'per +1 point of interest rates', GREEK_HELP.rho)}
+      </div>`;
+  }
+
   function renderOptions(p, s) {
     const canAct = S.phase === 'turn' && !p.finished;
     const o = ui.opt;
+    if (!KIND_LABELS[o.kind]) o.kind = 'call';
     const sec = S.market.securities[o.sec] || S.market.securities.idx;
     const secSelect = `<select data-opt="sec" aria-label="Security">${S.market.order.map((id) => {
       const x = S.market.securities[id];
       return `<option value="${id}" ${id === sec.id ? 'selected' : ''}>${esc(x.icon)} ${esc(x.ticker)} — ${esc(x.name)} · ${money(x.price, 2)}</option>`;
     }).join('')}</select>`;
-    const kinds = `<div class="seg-control" role="group" aria-label="Strategy">${Object.keys(KIND_LABELS).map((k) => `<button class="btn sm ${o.kind === k ? 'primary' : 'ghost'}" data-action="opt-kind" data-kind="${k}" aria-pressed="${o.kind === k}" data-tip="${esc(KIND_HELP[k])}">${KIND_LABELS[k]}</button>`).join('')}</div>`;
+    const kindBtn = (k) => `<button class="btn sm ${o.kind === k ? 'primary' : 'ghost'}" data-action="opt-kind" data-kind="${k}" aria-pressed="${o.kind === k}" data-tip="${esc(KIND_HELP[k])}">${KIND_LABELS[k]}</button>`;
+    const kinds = `<div class="opt-kinds"><div class="seg-control" role="group" aria-label="Buy options"><span class="muted small">Buy</span>${['call', 'put', 'straddle'].map(kindBtn).join('')}</div>
+      <div class="seg-control" role="group" aria-label="Sell options"><span class="muted small">Sell</span>${['wcall', 'wput'].map(kindBtn).join('')}</div>
+      <div class="seg-control" role="group" aria-label="Short selling"><span class="muted small">Stock</span>${kindBtn('short')}</div></div>`;
     let ticket;
     if (o.kind === 'short') {
       const marginPS = sec.price * O.SHORT_MARGIN;
@@ -1009,26 +1170,54 @@
           ${kv('Most you could short', `${Math.floor(Math.max(0, p.cash) / marginPS).toLocaleString('en-US')} shares`)}</div>
         ${canAct ? `<div class="trade-row"><input type="number" min="1" step="1" inputmode="numeric" class="qty" id="short-qty" placeholder="Shares" aria-label="Shares to short"><button class="btn primary" data-action="short-sell">Short ${esc(sec.ticker)}</button><span class="muted small">Cash ${money(p.cash)}</span></div>` : ''}`;
     } else {
+      const kind = optKind(o.kind);
+      const side = isWrite(o.kind) ? 'sell' : 'buy';
       const strikes = O.strikes(sec);
       const si = Math.min(o.strike, strikes.length - 1);
       const K = strikes[si];
-      const q = O.quote(S, sec.id, o.kind, K, o.months);
+      const q = O.quote(S, sec.id, kind, K, o.months);
       const contracts = Math.max(1, Math.floor(Number(o.contracts) || 1));
-      const dsc = O.describe(q, contracts);
-      const rel = (k) => (Math.abs(k / sec.price - 1) < 0.005 ? 'at the money' : `${spct(k / sec.price - 1, 0)} vs. today`);
-      ticket = `<p>${esc(KIND_HELP[o.kind])}</p>
-        <div class="opt-row">
-          <label class="opt"><span>Strike price ${tip('The price at which the option lets you buy (call) or sell (put) the stock.')}</span><select data-opt="strike">${strikes.map((k, i) => `<option value="${i}" ${i === si ? 'selected' : ''}>${money(k, 2)} (${rel(k)})</option>`).join('')}</select></label>
-          <label class="opt"><span>Expires in</span><select data-opt="months">${O.EXPIRIES.map((m) => `<option value="${m}" ${m === o.months ? 'selected' : ''}>${plural(m, 'month')} (month ${S.round + m})</option>`).join('')}</select></label>
-          <label class="opt"><span>Contracts ${tip('One contract covers 100 shares.')}</span><input type="number" min="1" step="1" inputmode="numeric" class="qty" id="opt-contracts" data-ask="${q.ask}" data-put-max="${o.kind === 'put' ? Math.max(0, K - q.ask) : ''}" value="${contracts}"></label>
-        </div>
-        <div class="kv-grid">${kv('Premium per share', money(q.ask, 2), '', `Fair value by the Black–Scholes formula is ${money(q.fair, 2)}/share; you buy at the ask, slightly above it. If you sell early you get the bid, slightly below.`)}${kv('Per contract (100 shares)', money(q.ask * O.CONTRACT))}
-          ${kv('Total cost', `<span id="opt-total">${money(dsc.cost)}</span>`, 'strong')}${kv('Break-even at expiry', dsc.breakeven.map((b) => money(b, 2)).join(' or '))}
-          ${kv('Most you can lose', `<span id="opt-maxloss">${money(dsc.maxLoss)}</span>`, 'neg')}${kv('Most you can gain', Number.isFinite(dsc.maxGain) ? `<span id="opt-maxgain">${money(dsc.maxGain)}</span>` : 'Unlimited', 'pos')}
-          ${kv('Volatility used', `±${pct(q.sigma, 0)}/yr`, '', 'Higher volatility makes options more expensive: a bigger chance of a big move.')}</div>
-        <div class="note">ℹ️ ${esc(dsc.story)}</div>
-        ${payoffChart(o, sec, q)}
-        ${canAct ? `<div class="trade-row"><button class="btn primary" data-action="buy-option" id="opt-buy">Buy ${esc(sec.ticker)} ${KIND_LABELS[o.kind].split(' ')[1].toLowerCase()}s · <span id="opt-buy-cost">${money(dsc.cost)}</span></button><span class="muted small">Cash ${money(p.cash)}</span></div>` : ''}`;
+      const expiry = `<div class="seg-control" role="group" aria-label="Expiry"><span class="muted small">Expires in</span>${O.EXPIRIES.map((m) => `<button class="btn sm ${m === o.months ? 'primary' : 'ghost'}" data-action="opt-months" data-months="${m}" aria-pressed="${m === o.months}">${plural(m, 'month')}</button>`).join('')}</div>`;
+      const qtyInput = `<label class="opt"><span>Contracts ${tip('One contract covers 100 shares.')}</span><input type="number" min="1" step="1" inputmode="numeric" class="qty" id="opt-contracts" value="${contracts}"></label>`;
+      const chain = optionChain(sec, kind, o.months, si, side);
+      let body;
+      if (side === 'buy') {
+        const d1 = O.describe(q, 1);
+        const dsc = O.describe(q, contracts);
+        body = `<div class="kv-grid">${kv('Premium per share', money(q.ask, 2), '', `Fair value by the Black–Scholes formula is ${money(q.fair, 2)}/share; you buy at the ask, slightly above it. If you sell early you get the bid, slightly below.`)}${kv('Per contract (100 shares)', money(q.ask * O.CONTRACT))}
+          ${kv('Total cost', per(d1.cost), 'strong')}${kv('Break-even at expiry', dsc.breakeven.map((b) => money(b, 2)).join(' or '))}
+          ${kv('Most you can lose', per(d1.maxLoss), 'neg')}${kv('Most you can gain', Number.isFinite(d1.maxGain) ? per(d1.maxGain) : 'Unlimited', 'pos')}</div>
+          <div class="note">ℹ️ ${esc(dsc.story)}</div>
+          ${contractData(q, sec, 'buy')}
+          ${payoffChart(kind, sec, q)}
+          ${canAct ? `<div class="trade-row">${qtyInput}<button class="btn primary" data-action="buy-option" id="opt-go">Buy ${esc(sec.ticker)} ${{ call: 'calls', put: 'puts', straddle: 'straddles' }[kind]} · ${per(d1.cost)}</button><span class="muted small">Cash ${money(p.cash)}</span></div>` : ''}`;
+      } else {
+        const d1 = O.describeWrite(q, 1);
+        const dsc = O.describeWrite(q, contracts);
+        const h = p.holdings[sec.id];
+        const free = O.freeShares(p, sec.id), locked = O.lockedShares(p, sec.id);
+        const noPremium = q.bid * O.CONTRACT < 1;
+        const maxC = noPremium ? 0 : kind === 'call' ? Math.floor(free / O.CONTRACT)
+          : Math.floor(Math.max(0, p.cash) / Math.max(0.01, (K - q.bid) * O.CONTRACT));
+        const gate = noPremium
+          ? '<div class="note warn">🪶 This option is so unlikely to pay off that it\'s worth next to nothing — there\'s no premium to collect. Pick a strike closer to today\'s price or a later expiry.</div>'
+          : kind === 'call'
+          ? `<div class="note ${maxC ? '' : 'warn'}">📦 You own <b>${(h ? h.shares : 0).toLocaleString('en-US')}</b> ${esc(sec.ticker)} shares${locked ? ` (${locked.toLocaleString('en-US')} already back calls)` : ''} — enough for <b>${plural(maxC, 'covered call')}</b>. Each contract needs 100 shares you own.${maxC ? '' : ` <button class="linkish" data-action="stock-detail" data-id="${sec.id}">Buy ${esc(sec.ticker)} shares →</button>`}</div>`
+          : `<div class="note ${maxC ? '' : 'warn'}">💵 Each contract sets aside ${money(K * O.CONTRACT)} (the strike × 100 shares) until it ends; the premium helps cover it. With ${money(p.cash)} in cash you can sell up to <b>${plural(maxC, 'contract')}</b>.</div>`;
+        body = `${gate}
+          <div class="kv-grid">${kv('Premium per share', money(q.bid, 2), '', `Fair value by the Black–Scholes formula is ${money(q.fair, 2)}/share; you sell at the bid, slightly below it. Buying it back early costs the ask, slightly above.`)}${kv('Per contract (100 shares)', money(q.bid * O.CONTRACT))}
+            ${kv('Premium you collect now', per(d1.credit), 'pos strong')}
+            ${kind === 'call' ? kv('Shares locked until it ends', `<span data-per-shares="1">${(contracts * O.CONTRACT).toLocaleString('en-US')}</span>`) : kv('Cash set aside (collateral)', per(d1.collateral))}
+            ${kv('Break-even at expiry', money(dsc.breakeven[0], 2), '', kind === 'call' ? 'For your shares: today\'s price minus the premium. Below this, the shares lose more than the premium earned.' : 'The strike minus the premium: your effective purchase price if you have to buy the shares.')}
+            ${kv('Return if it expires worthless', `${pct(dsc.yieldNow)} in ${plural(o.months, 'month')}`, 'pos', `${pct(dsc.annualized, 0)} a year at this pace. Compared with the ${kind === 'call' ? 'value of your shares' : 'cash you set aside'}.`)}
+            ${kv('Most you can gain', per(d1.maxGain), 'pos', kind === 'call' ? 'The premium plus any rise up to the strike.' : 'Just the premium.')}
+            ${kv('Most you can lose', per(d1.maxLoss), 'neg', kind === 'call' ? 'If the shares fell to $0 — the premium only cushions it a little. That risk comes from owning the stock.' : 'If the stock went to $0 you\'d still have to buy it at the strike; only the premium cushions the fall.')}</div>
+          <div class="note">ℹ️ ${esc(dsc.story)}</div>
+          ${contractData(q, sec, 'sell')}
+          ${payoffChart(o.kind, sec, q)}
+          ${canAct ? `<div class="trade-row">${qtyInput}<button class="btn primary" data-action="write-option" id="opt-go" ${maxC ? '' : 'disabled'}>Sell ${esc(sec.ticker)} ${kind === 'call' ? 'covered calls' : 'puts'} · collect ${per(d1.credit)}</button><span class="muted small">Cash ${money(p.cash)}</span></div>` : ''}`;
+      }
+      ticket = `<p>${esc(KIND_HELP[o.kind])}</p>${expiry}${chain}${body}`;
     }
 
     const optRows = (p.options || []).map((x) => {
@@ -1037,10 +1226,27 @@
       const pl = bid - x.cost;
       const left = O.monthsLeft(S, x);
       const intr = O.intrinsic(x.kind, xs.price, x.strike) * x.shares;
+      const qx = left > 0 ? O.quote(S, x.secId, x.kind, x.strike, left) : null;
+      const g = qx ? O.greeks(qx) : null;
       return `<tr><td><b>${esc(O.optionLabel(x))}</b><br><span class="muted small">${x.contracts} contract${x.contracts > 1 ? 's' : ''} · ${x.shares.toLocaleString('en-US')} shares · ${esc(xs.ticker)} now ${money(xs.price, 2)}</span></td>
         <td class="num">${money(x.cost)}</td><td class="num">${money(bid)}</td><td class="num ${toneOf(pl)}"><b>${signed(pl)}</b></td>
-        <td class="num">${money(intr)}</td><td>Month ${x.expiresRound}<br><span class="muted small">${plural(left, 'month')} left</span></td>
+        <td class="num">${money(intr)}</td><td class="num">${g ? `${(g.delta).toFixed(2)}<br><span class="muted small">${signed(g.theta * x.shares)}/mo</span>` : '—'}</td>
+        <td>Month ${x.expiresRound}<br><span class="muted small">${plural(left, 'month')} left</span></td>
         <td>${canAct ? `<button class="btn sm" data-action="sell-option" data-id="${x.id}">Sell · ${money(bid)}</button>` : ''}</td></tr>`;
+    }).join('');
+    const writtenRows = (p.written || []).map((x) => {
+      const xs = S.market.securities[x.secId];
+      const cost = O.writtenAsk(S, x);
+      const pl = x.credit - cost;
+      const left = O.monthsLeft(S, x);
+      const qx = left > 0 ? O.quote(S, x.secId, x.kind, x.strike, left) : null;
+      const worthless = qx ? 1 - O.probItm(qx) : (O.intrinsic(x.kind, xs.price, x.strike) > 0 ? 0 : 1);
+      const g = qx ? O.greeks(qx) : null;
+      return `<tr><td><b>${esc(O.writtenLabel(x))}</b><br><span class="muted small">${x.contracts} contract${x.contracts > 1 ? 's' : ''} · ${x.kind === 'call' ? `${x.shares.toLocaleString('en-US')} shares locked` : `${money(x.collateral)} set aside`} · ${esc(xs.ticker)} now ${money(xs.price, 2)}</span></td>
+        <td class="num">${money(x.credit)}</td><td class="num">${money(cost)}</td><td class="num ${toneOf(pl)}"><b>${signed(pl)}</b></td>
+        <td class="num">${pct(worthless, 0)}</td><td class="num">${g ? `${signed(-g.theta * x.shares)}/mo` : '—'}</td>
+        <td>Month ${x.expiresRound}<br><span class="muted small">${plural(left, 'month')} left</span></td>
+        <td>${canAct ? `<button class="btn sm" data-action="buy-back-option" data-id="${x.id}">Buy back · ${money(cost)}</button>` : ''}</td></tr>`;
     }).join('');
     const shortPL = Object.keys(p.shorts || {}).reduce((a, id) => a + p.shorts[id].proceeds - p.shorts[id].shares * S.market.securities[id].price, 0);
     const shortRows = Object.keys(p.shorts || {}).map((id) => {
@@ -1055,18 +1261,22 @@
           <div class="trade-btns"><button class="btn sm primary" data-action="cover" data-id="${id}">Buy back</button><button class="btn sm ghost" data-action="cover-all" data-id="${id}" data-tip="Fill in every share">All</button></div>` : ''}</td></tr>`;
     }).join('');
 
-    return `<div class="card"><div class="card-head"><h3>🎯 Options &amp; short selling</h3><div class="muted small">Cash: <b>${money(p.cash)}</b> · Options: <b>${money(s.optionsValue)}</b> · Shorts P/L: <b class="${toneOf(shortPL)}">${signed(shortPL)}</b></div></div>
-        <p class="muted small">Advanced and risky: these let you bet on prices going up, down, or moving a lot — with leverage. None of it is passive income. Options settle automatically at the payday of the month they expire.</p>
-        <div class="opt-row">${secSelect}${kinds}</div>
+    return `<div class="card"><div class="card-head"><h3>🎯 Options &amp; short selling</h3><div class="muted small">Cash: <b>${money(p.cash)}</b> · Options (net): <b>${money(s.optionsValue)}</b> · Shorts P/L: <b class="${toneOf(shortPL)}">${signed(shortPL)}</b></div></div>
+        <p class="muted small">Advanced and risky: buy options to bet on prices going up, down, or moving a lot (with leverage), or sell them to collect premiums as time runs out. Option premiums aren't passive income. Options settle automatically at the payday of the month they expire.</p>
+        <div class="opt-row">${secSelect}</div>
+        ${kinds}
         ${ticket}</div>
-      ${optRows ? `<div class="card"><h3>Your options</h3><div class="table-wrap"><table class="data"><thead><tr><th>Contract</th><th class="num">Paid</th><th class="num">Sell now ${tip('What you would get selling today, at the bid price.')}</th><th class="num">Profit / loss</th><th class="num">Intrinsic ${tip('What the option would pay if it expired right now.')}</th><th>Expires</th><th></th></tr></thead><tbody>${optRows}</tbody></table></div></div>` : ''}
+      ${optRows ? `<div class="card"><h3>Options you bought</h3><div class="table-wrap"><table class="data"><thead><tr><th>Contract</th><th class="num">Paid</th><th class="num">Sell now ${tip('What you would get selling today, at the bid price.')}</th><th class="num">Profit / loss</th><th class="num">Intrinsic ${tip('What the option would pay if it expired right now.')}</th><th class="num">Delta · theta ${tip('Delta per share, and the time decay on your whole position over the next month if the price doesn\'t move.')}</th><th>Expires</th><th></th></tr></thead><tbody>${optRows}</tbody></table></div></div>` : ''}
+      ${writtenRows ? `<div class="card"><h3>Options you sold</h3><p class="muted small">You keep every premium you collected. When one ends: a covered call in the money sells your shares at the strike; a put in the money buys the shares at the strike with the cash set aside. Otherwise it simply expires.</p><div class="table-wrap"><table class="data"><thead><tr><th>Contract</th><th class="num">Collected</th><th class="num">Buy back now ${tip('What closing it today would cost, at the ask price.')}</th><th class="num">Profit / loss</th><th class="num">Chance it expires worthless ${tip('The chance you keep the whole premium and nothing changes hands, based on implied volatility.')}</th><th class="num">Time decay ${tip('Theta: what the passing of the next month earns you if the price doesn\'t move.')}</th><th>Ends</th><th></th></tr></thead><tbody>${writtenRows}</tbody></table></div></div>` : ''}
       ${shortRows ? `<div class="card"><h3>Your short positions</h3><p class="muted small">Each payday you pay borrow fees and any dividends (${money(-s.shortCarry)}/mo total). If a price climbs to its margin-call level, your broker buys the shares back for you at a loss.</p><div class="table-wrap"><table class="data"><thead><tr><th>Stock</th><th class="num">Sold at</th><th class="num">Price now</th><th class="num">Profit / loss</th><th class="num">Collateral</th><th class="num">Margin call at</th><th>Buy back</th></tr></thead><tbody>${shortRows}</tbody></table></div></div>` : ''}
       <div class="card learn-inline"><h3>🎓 How these work</h3>
         <ul class="tips">
           <li><span>📈</span><span><b>Calls</b> rise in value when the stock rises. For a small premium you control 100 shares — leverage that can multiply your money or lose all of it.</span></li>
           <li><span>📉</span><span><b>Puts</b> rise when the stock falls. Investors buy them as <i>insurance</i> on stocks they own, the way you insure a house.</span></li>
           <li><span>↕️</span><span><b>Straddles</b> (a call + a put) bet on volatility, not direction — popular before earnings seasons (every third month here).</span></li>
-          <li><span>⌛</span><span><b>Time decay:</b> an option loses value every month the stock doesn't move. That's why most options bought by small investors expire worthless.</span></li>
+          <li><span>⌛</span><span><b>Time decay (theta):</b> an option loses value every month the stock doesn't move. That's why most options bought by small investors expire worthless — and why selling them can pay.</span></li>
+          <li><span>💰</span><span><b>Selling options</b> flips the bet: you collect the premium up front and win if not much happens. A <i>covered call</i> earns income on shares you own but caps your upside; a <i>cash-secured put</i> pays you while you wait to buy a stock cheaper. High probability of profit, but the occasional loss can wipe out many small wins.</span></li>
+          <li><span>🧮</span><span><b>The greeks</b> measure risk: <i>delta</i> (stock moves), <i>gamma</i> (how fast delta changes), <i>theta</i> (time), <i>vega</i> (volatility) and <i>rho</i> (interest rates). <b>Implied volatility</b> is what sets the price: when markets get scared, IV jumps and options get expensive — good for sellers, bad for buyers.</span></li>
           <li><span>🔻</span><span><b>Short selling</b> profits when prices fall, but a stock can rise forever — losses are unlimited, and you pay fees and dividends while you wait.</span></li>
         </ul></div>`;
   }
@@ -1679,6 +1889,44 @@
       </div></div>`;
   }
 
+  /** The player's financial statement, shown inside a deal pop-up. */
+  function dealFinances(p, s) {
+    const st = C.statement(S, p);
+    const t = st.totals;
+    const assets = st.assets.map((a) => row(esc(a.label), money(a.amount), 'sub')).join('');
+    const liabs = st.liabilities.length ? st.liabilities.map((l) => row(esc(l.label), money(l.amount), 'sub')).join('') : '<div class="frow sub muted"><span>Nothing owed 🎉</span></div>';
+    const gross = s.salary + s.gigs + Math.max(0, s.passive);
+    const months = s.expenses > 0 ? p.cash / s.expenses : 0;
+    return `<div class="grid-2 deal-fin">${renderStatement(p, s)}
+      <div class="card"><h3>⚖️ Balance sheet</h3>
+        <div class="fsec">Assets (what you own)</div>${assets}${row('Total assets', money(t.assets), 'total')}
+        <div class="fsec">Liabilities (what you owe)</div>${liabs}${row('Total liabilities', money(t.liabilities), 'total')}
+        <div class="frow big"><span>Net worth</span><span class="num ${toneOf(t.netWorth)}">${money(t.netWorth)}</span></div>
+        <div class="metrics">
+          <div class="metric ${months >= 3 ? 'good' : 'bad'}"><span>Emergency fund</span><b>${months.toFixed(1)} months</b></div>
+          <div class="metric ${gross > 0 && s.debt / gross > 0.43 ? 'bad' : ''}"><span>Debt-to-income</span><b>${gross > 0 ? pct(s.debt / gross, 0) : '—'}</b></div>
+        </div></div></div>`;
+  }
+
+  /** Inside a deal pop-up: look at your finances and borrow from the bank before saying yes or no. */
+  function dealTools(c, p) {
+    const s = C.summarize(S, p);
+    const open = ui.dealView === c.id;
+    const limit = C.loanLimit(S, p);
+    const rate = C.bankRate(S);
+    const example = Math.min(limit, Math.max(1000, Math.ceil(Math.max(0, c.deal.cash - p.cash) / 1000) * 1000));
+    const bank = limit >= 1000
+      ? `<p class="small">The bank will lend you up to <b>${money(limit)}</b> at ${rate.toFixed(2)}% APR, repaid over 5 years (for example, ${money(example)} adds about ${money(C.amortPayment(example, rate, 60))}/mo to your expenses).</p>
+        <div class="trade-row"><input type="number" min="1000" step="1000" class="qty wide" id="deal-borrow-amt" placeholder="Amount (multiples of $1,000)" aria-label="Amount to borrow"><button class="btn" data-action="deal-borrow">Borrow</button></div>`
+      : '<p class="small muted">The bank won\'t lend you more right now: another loan payment wouldn\'t fit within 60% of your monthly cashflow.</p>';
+    return `<div class="deal-tools">
+      <div class="deal-tools-head"><b>Before you decide</b> <span class="muted small">Cash ${money(p.cash)} · cashflow ${signed(s.cashflow)}/mo · net worth ${money(s.netWorth)}</span></div>
+      <button class="btn sm ghost" data-action="deal-finances" data-card="${c.id}" aria-expanded="${open}">${open ? '▾ Hide' : '▸ Show'} my financial statement</button>
+      ${open ? dealFinances(p, s) : ''}
+      <h4>🏦 Borrow from the bank</h4>${bank}
+      <p class="muted small">You need to buy or pass on this deal before doing anything else this turn.</p></div>`;
+  }
+
   function cardModal(c) {
     const p = C.currentPlayer(S);
     const okLabel = c.tone === 'good' ? 'Nice!' : c.tone === 'bad' ? 'Ugh. OK' : 'OK';
@@ -1686,11 +1934,11 @@
     if (c.type === 'info') footer = `<button class="btn primary" data-action="choose" data-card="${c.id}" data-choice="ok">${okLabel}</button>`;
     else footer = choiceButtons(c, p).replace(/ sm"/g, '"');
     let body = `<p class="lead">${esc(c.text)}</p>`;
-    if (c.kind === 'deal') body += dealBody(c.deal, p) + affordHelp(c, p);
+    if (c.kind === 'deal') body += dealBody(c.deal, p) + affordHelp(c, p) + (c.resolved ? '' : dealTools(c, p));
     if (!c.resolved) body += offerBody(c, p);
     if (c.type === 'expense') body += `<div class="note">You have ${money(p.cash)} in cash.${p.cash < c.data.cost ? ' Not enough — it will have to go on a credit card.' : ''}</div>`;
     if (c.lesson) body += `<div class="lesson">💡 ${esc(c.lesson)}</div>`;
-    const kindLabel = c.kind === 'deal' ? '🤝 Deal opportunity' : c.type === 'expense' ? 'Unavoidable expense' : c.required ? 'You must decide' : '';
+    const kindLabel = c.kind === 'deal' ? '🤝 Deal opportunity — buy or pass' : c.type === 'expense' ? 'Unavoidable expense' : c.required ? 'You must decide' : '';
     return {
       title: c.title, icon: c.icon, tone: c.tone, wide: c.kind === 'deal' || ['propoffer', 'bizoffer', 'homeoffer'].includes(c.type),
       dismissible: !c.required,
@@ -1853,12 +2101,12 @@
         <h3>🎯 Goal</h3><p>Be the first to reach <b>financial freedom</b>: passive income (from investments) of at least <b>2× your total monthly expenses</b> (living costs + children + debt payments). When you get there, you quit your job and win. Other players can keep playing for 2nd, 3rd…</p>
         <h3>🔁 A turn</h3><ol>
           <li><b>Payday.</b> You collect your salary (unless you've been downsized) plus all passive income, then pay living expenses and debt payments. If you can't cover your bills, the shortfall goes on a credit card.</li>
-          <li><b>Pop-ups.</b> Random events appear — not every turn: deals, luxury temptations, emergencies, layoffs (1–6 turns without pay), raises and promotions, side gigs, buyer offers, networking invitations, dates and family news, charity drives — plus announcements when a startup you backed succeeds or fails.</li>
+          <li><b>Pop-ups.</b> Random events appear — not every turn: deals (which you must buy or pass on before doing anything else — you can still check your financial statement and borrow from the bank first), luxury temptations, emergencies, layoffs (1–6 turns without pay), raises and promotions, side gigs, buyer offers, networking invitations, dates and family news, charity drives — plus announcements when a startup you backed succeeds or fails.</li>
           <li><b>Act.</b> Buy deals, trade stocks, pay off debt, borrow from the bank, sell assets, trade with other players or downshift your lifestyle — as much as you like.</li>
           <li><b>End your turn</b> and pass the device. When everyone has played, the month ends and the market moves.</li></ol>
         <h3>💼 Your starting life</h3><p>Each player gets a random job (salary), lifestyle (expenses), savings and a mix of debts — credit cards, auto loans, personal loans and more. Everyone starts out <b>renting</b>; you can buy a home later. Jobs that need a college degree (teacher, nurse, accountant, engineer…) always come with <b>student loans</b> of roughly $22k–$38k, and graduate school multiplies that: lawyers owe about 3×, pharmacists 3.5×, dentists 4× and doctors — after about 6 more years of medical school and training — about 5×. Paying a debt off removes its monthly payment, which lowers your expenses <i>and</i> your freedom target.</p>
         <h3>💰 Ways to make money</h3><ul>
-          <li><b>Stocks</b> — 12 fictional investments, from a steady index fund and bonds to big tech, AI, healthcare, a grocery chain, energy, a REIT, gold, crypto and a penny stock. Each has its own volatility, and only dividends count as passive income.</li>
+          <li><b>Stocks</b> — 12 fictional investments, from a steady index fund and bonds to big tech, AI, healthcare, a grocery chain, energy, a REIT, gold, crypto and a penny stock. Each has its own volatility, and only dividends count as passive income. Each stock also has a <b>valuation</b> (its P/E compared with normal): mood and hype push prices away from fair value, and over time they tend to drift back, so overvalued stocks tend to lag (and drop harder on bad news) while undervalued ones tend to catch up.</li>
           <li><b>Real estate</b> — condos, houses, duplexes, triplexes and fourplexes, apartment complexes, vacation rentals, fixer-uppers, commercial buildings and land. Most use a mortgage; check the cashflow after all costs.</li>
           <li><b>Businesses</b> — buy an established one (vending and ATM routes, laundromats, car washes, franchises, partnerships…) with a known profit, or <b>start one from scratch</b> (an online store, a food truck, a café, a boutique, a restaurant…). Self-started businesses are cheaper but risky: when one opens it may never get going, struggle, do OK or take off, and in its first couple of years a <b>cash crunch</b> can force you to put in more money or close it. Entrepreneurship classes, offered as pop-ups in order (workshop, then certificate, then accelerator), improve your odds and bring you more ideas for businesses to start; your progress is in the Portfolio tab.</li>
           <li><b>Side projects, startups, lending notes and collectibles</b> — from cheap lottery tickets to steady interest.</li>
@@ -1869,7 +2117,7 @@
         <h3>🏡 Your home</h3><p>Everyone starts as a renter. Homes rise and fall in value with the regional housing market <i>and</i> their own neighborhood. Buy one of the homes listed each turn in the Portfolio tab; homeowners can later sell (6% selling costs, then the mortgage is repaid) and move back into a rental. Buying needs a down payment (5–20%) plus 3% closing costs, and the bank caps all your debt payments at 43% of your income.</p>
         <h3>📈 Raises &amp; 🤝 networking</h3><p>Raises are small, permanent bumps in pay (2–5%); promotions are bigger (8–20%) and come with a new title. Networking conferences (a one-time fee, helps for 12 months) and networking clubs (a joining fee plus monthly dues, cancel any time) make raises, promotions and side gigs more likely and cut the longest possible job search after a layoff from 6 months to 4 (one of them) or 2 (both).</p>
         <h3>💞 Relationships</h3><p>Everyone starts single. You may meet someone and start dating (dates cost money each month). After a while, you may get the chance to marry — with a big wedding paid in cash or financed, or a simple one. A spouse pays half of the household bills. Married couples may decide to have children (each parent pays half), and marriages can hit trouble: counseling often helps, but a divorce costs legal fees plus half your cash and stocks. Dating couples break up fairly often — more so if you keep putting off marriage — while married couples talk about having a baby often.</p>
-        <h3>🎯 Options &amp; short selling</h3><p>In the Options &amp; Shorts tab you can buy <b>calls</b> (bet on a rise), <b>puts</b> (bet on a fall, or insure shares you own) and <b>straddles</b> (bet on a big move either way). One contract covers 100 shares; options expire in 1, 3 or 6 months and pay out automatically at that month's payday if they finish in the money. <b>Short selling</b> borrows shares to sell now and buy back later: you need a 50% margin deposit, pay monthly borrow fees and dividends, and get a forced buy-back (margin call) if the price rises about 15%.</p>
+        <h3>🎯 Options &amp; short selling</h3><p>In the Options &amp; Shorts tab you can buy <b>calls</b> (bet on a rise), <b>puts</b> (bet on a fall, or insure shares you own) and <b>straddles</b> (bet on a big move either way). One contract covers 100 shares; options expire in 1, 3 or 6 months and pay out automatically at that month's payday if they finish in the money. You can also <b>sell</b> options to collect the premium and profit from time decay: <b>covered calls</b> (backed by 100 shares you own per contract, which stay locked; if the price ends above the strike they're sold at the strike) and <b>cash-secured puts</b> (the strike × 100 in cash is set aside; if the price ends below the strike you buy the shares at the strike). The option chain shows each contract's implied volatility, greeks and probability of profit. <b>Short selling</b> borrows shares to sell now and buy back later: you need a 50% margin deposit, pay monthly borrow fees and dividends, and get a forced buy-back (margin call) if the price rises about 15%.</p>
         <h3>🤖 Computer opponents</h3><p>Playing alone? Add computer opponents on the setup screen. They follow exactly the same rules and get their own random cards. <b>Easy</b> bots spend freely and chase hot tips, <b>Normal</b> bots save steadily and buy solid deals, and <b>Hard</b> bots run a disciplined investor playbook. Their turns are played instantly; your payday screen shows what they did since your last turn.</p>
         <h3>😇 Charity</h3><p>Sometimes a charity drive asks for 10% of your monthly income — and if you've been laid off, 10% of the salary you'd normally earn. Donating gives you good karma for 3 turns: better deals, more good events, fewer bad ones, and lower odds of being downsized.</p>
         <h3>🏦 The bank</h3><p>You can borrow in $1,000 steps as long as the payment fits within 60% of your monthly cashflow. Borrowed money raises your expenses (and freedom target), so use it for assets that pay more than they cost.</p>
@@ -1908,7 +2156,7 @@
     if (ui.showPayday) return { type: 'payday', auto: true };
     if (S.turn && S.turn.pendingTrade) return { type: 'trade', auto: true };
     if (S.pendingWin) return { type: 'win', auto: true };
-    const c = S.turn && S.turn.cards.find((x) => !x.seen);
+    const c = S.turn && (S.turn.cards.find((x) => !x.seen) || S.turn.cards.find((x) => x.required && !x.resolved));
     if (c) return { type: 'card', cardId: c.id, auto: true };
     return null;
   }
@@ -2117,11 +2365,6 @@
     'end-turn'() {
       const can = E.canEndTurn(S);
       if (!can.ok) { ui.tab = 'month'; return after(can); }
-      const open = S.turn.cards.filter((c) => c.kind === 'deal' && !c.resolved).length;
-      if (open) {
-        confirmModal('End your turn?', `<p>You still have ${plural(open, 'deal')} on the table. ${open === 1 ? 'It' : 'They'} will be gone when your turn ends.</p>`, 'End turn & pass', doEndTurn);
-        return refresh();
-      }
       doEndTurn();
     },
     buy(el) { after(E.buyStock(S, el.dataset.id, qtyValue(`qty-${el.dataset.id}`))); },
@@ -2177,6 +2420,10 @@
       refresh();
     },
     'opt-kind'(el) { ui.opt.kind = el.dataset.kind; refresh(); },
+    'opt-months'(el) { ui.opt.months = Number(el.dataset.months); refresh(); },
+    'opt-strike'(el) { ui.opt.strike = Number(el.dataset.i); refresh(); },
+    'deal-finances'(el) { ui.dealView = ui.dealView === el.dataset.card ? null : el.dataset.card; refresh(); },
+    'deal-borrow'() { after(E.borrow(S, qtyValue('deal-borrow-amt'))); },
     'trade-options'(el) { ui.opt.sec = el.dataset.id; ui.opt.strike = 2; ui.tab = 'options'; ui.modal = null; refresh(); },
     'buy-option'() {
       const sec = S.market.securities[ui.opt.sec];
@@ -2186,7 +2433,24 @@
       ui.opt.contracts = n || 1;
       after(E.buyOption(S, ui.opt.sec, ui.opt.kind, K, ui.opt.months, n));
     },
+    'write-option'() {
+      const sec = S.market.securities[ui.opt.sec];
+      const strikes = O.strikes(sec);
+      const K = strikes[Math.min(ui.opt.strike, strikes.length - 1)];
+      const n = qtyValue('opt-contracts');
+      ui.opt.contracts = n || 1;
+      after(E.writeOption(S, ui.opt.sec, optKind(ui.opt.kind), K, ui.opt.months, n));
+    },
     'sell-option'(el) { after(E.sellOption(S, el.dataset.id)); },
+    'buy-back-option'(el) {
+      const p = C.currentPlayer(S);
+      const o = (p.written || []).find((x) => x.id === el.dataset.id);
+      if (!o) return;
+      const cost = O.writtenAsk(S, o);
+      confirmModal(`Buy back your ${O.writtenLabel(o)}?`, `<div class="kv-grid">${kv('Premium you collected', money(o.credit), 'pos')}${kv('Cost to buy it back now', `−${money(cost)}`, 'neg')}${kv('Profit / loss', signed(o.credit - cost), toneOf(o.credit - cost) + ' strong')}${o.collateral ? kv('Collateral returned to your cash', money(o.collateral)) : kv('Shares unlocked', o.shares.toLocaleString('en-US'))}</div>
+        <p class="muted small">If you wait, it ends in month ${o.expiresRound}${O.monthsLeft(S, o) > 0 ? ' — time decay keeps working for you, but so does any risk' : ''}.</p>`, 'Buy back', () => after(E.buyBackOption(S, o.id)));
+      refresh();
+    },
     'short-sell'() { after(E.shortSell(S, ui.opt.sec, qtyValue('short-qty'))); },
     cover(el) { after(E.coverShort(S, el.dataset.id, qtyValue(`cover-${el.dataset.id}`))); },
     'cover-all'(el) {
@@ -2311,13 +2575,12 @@
     if (tradeInput(t)) return;
     if (t.dataset && t.dataset.cd === 'amount') { ui.cd.amount = t.value; updateCdProjection(); return; }
     if (t.id === 'opt-contracts') {
-      // Live-update the order ticket without re-rendering (so the Buy button keeps working).
+      // Live-update the order ticket without re-rendering (so the button keeps working): every
+      // per-contract amount is tagged with data-per.
       const n = Math.max(0, Math.floor(Number(t.value) || 0));
       ui.opt.contracts = n || 1;
-      const cost = Number(t.dataset.ask) * O.CONTRACT * n;
-      for (const id of ['opt-total', 'opt-maxloss', 'opt-buy-cost']) { const el = document.getElementById(id); if (el) el.textContent = money(cost); }
-      const mg = document.getElementById('opt-maxgain');
-      if (mg && t.dataset.putMax !== '') mg.textContent = money(Number(t.dataset.putMax) * O.CONTRACT * n);
+      for (const el of document.querySelectorAll('[data-per]')) el.textContent = (el.dataset.fmt === 'signed' ? signed : money)(Number(el.dataset.per) * n);
+      for (const el of document.querySelectorAll('[data-per-shares]')) el.textContent = (n * O.CONTRACT).toLocaleString('en-US');
       return;
     }
     if (t.classList.contains('pname')) { ui.setup.players[Number(t.dataset.i)].name = t.value; saveSetup(); }
@@ -2372,9 +2635,10 @@
       if (c && !c.required && c.type !== 'info') closeModal();
       return;
     }
+    if (e.key === 'Enter' && e.target.dataset && e.target.dataset.action === 'opt-strike') { e.target.click(); return; }
     if (e.key === 'Enter' && e.target.classList && e.target.classList.contains('qty')) {
-      const btn = e.target.id === 'opt-contracts' ? document.getElementById('opt-buy')
-        : e.target.parentElement.querySelector('[data-action="buy"], [data-action="open-cd"], [data-action="pay-debt"], [data-action="pay-asset"], [data-action="borrow"], [data-action="short-sell"], [data-action="cover"]');
+      const btn = e.target.id === 'opt-contracts' ? document.getElementById('opt-go')
+        : e.target.parentElement.querySelector('[data-action="buy"], [data-action="open-cd"], [data-action="pay-debt"], [data-action="pay-asset"], [data-action="borrow"], [data-action="deal-borrow"], [data-action="short-sell"], [data-action="cover"]');
       if (btn) btn.click();
     }
   });

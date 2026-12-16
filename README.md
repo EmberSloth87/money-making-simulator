@@ -39,6 +39,8 @@ Each turn:
    If you can't cover the bills, the shortfall goes on a credit card.
 2. **Pop-ups** — random events appear, but not every turn:
    - **Deals** (about half of turns): real estate, businesses, startups, side projects, lending notes, collectibles and stock tips.
+     A deal must be bought or passed before you do anything else; the deal pop-up lets you check your financial
+     statement and borrow from the bank (if it will lend) first.
    - **Luxury temptations** (about one turn in four) — vacations, gadgets, shopping sprees, and a new car once
      yours is paid off (a down payment plus a 5-year loan). The more lavish your lifestyle, the more often temptation knocks.
    - **Surprise bills** (about one turn in four) — car repairs, medical bills and more. Owning a home, a boat or having
@@ -125,9 +127,13 @@ players by progress, and the freedom goal can be set to 1× (lightning round), 1
   big branch bank) quote rates for 3-month to 5-year CDs, plus occasional higher-rate specials. Rates track the central bank
   rate, change every month and follow a yield curve that slopes up when rates are low and inverts when they're high.
   Take interest monthly (passive income) or let it compound; cashing out early costs 3–12 months of interest.
-- **Options & short selling**: calls, puts and straddles (1-, 3- and 6-month expiries, 100 shares per contract) priced with
-  Black–Scholes from each stock's live volatility, with a bid/ask spread and a payoff chart; short sales with a 50% margin deposit,
-  monthly borrow fees and dividends owed, and automatic margin calls.
+- **Options & short selling**: buy calls, puts and straddles, or sell covered calls (100 owned shares per contract, locked
+  until it ends) and cash-secured puts (strike × 100 set aside) to earn the premium as time decay works for you. 1-, 3- and
+  6-month expiries, priced with Black–Scholes from each stock's implied volatility (live volatility plus a small premium and a
+  volatility skew), with a bid/ask spread, an option chain showing IV, delta, gamma, theta, vega, rho and probability of
+  profit for buyers and sellers, and a payoff chart. Sold options settle with shares: covered calls in the money sell your
+  shares at the strike; puts in the money buy them with the collateral. Short sales need a 50% margin deposit, pay monthly
+  borrow fees and dividends owed, and get automatic margin calls.
 - **Your home**: every home and rental has its own neighborhood value on top of the regional housing market, plus local news
   that moves it. Everyone starts as a renter and can buy from three listings each turn (5–20% down, 3% closing costs, 43% debt-to-income limit).
 - **Relationships**: everyone starts single. Dating costs money each month; a spouse splits household bills (a couple's household
@@ -176,6 +182,13 @@ after drops, crashes and scary headlines. Greed gives stocks an extra push up (c
 calms volatility and makes bubbles and crashes more likely; fear pushes stocks down, sends money to bonds and gold, and
 makes swings bigger. Moves driven purely by mood unwind over the following months, so long-run returns are unchanged and,
 as in real markets, the year after extreme fear has tended to beat the year after extreme greed.
+
+**Valuation.** Every stock has fundamentals — earnings per share (FFO for the REIT, sales for the money-losing penny
+stock) — and a normal multiple that falls when interest rates rise; gold and crypto, which earn nothing, are compared
+with their long-run trend. Earnings surprises and business news move fair value; mood, hype and part of the everyday
+noise move only the price. About a fifth of the gap closes each year, so overvalued stocks tend to lag (and are likelier
+to drop suddenly) while undervalued ones tend to catch up. Click any stock for its P/E, earnings yield, PEG, fair value,
+a cheap-to-expensive gauge and its history.
 
 ## Deploying it
 

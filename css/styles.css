@@ -279,7 +279,7 @@ table.data tr.cur td { background: rgba(57, 135, 229, .08); }
 .sec-link:hover .sec-name { text-decoration: underline; }
 .sec-icon { font-size: 22px; }
 .sec-name { color: var(--text-2); }
-.spark-cell { width: 120px; }
+.spark-cell { width: 84px; }
 .spark polyline { fill: none; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
 .spark.up polyline { stroke: var(--good); }
 .spark.down polyline { stroke: var(--bad-text); }
@@ -483,3 +483,28 @@ a.btn { text-decoration: none; display: inline-block; }
 /* Entrepreneurship classes */
 .course-list { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 6px; }
 .course-list li { line-height: 1.4; }
+
+/* Valuation */
+.val-tag { display: inline-block; font-size: 11.5px; font-weight: 700; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-2); white-space: nowrap; }
+.val-tag.good { color: var(--good-text); border-color: rgba(12, 163, 12, .5); }
+.val-tag.bad { color: var(--bad-text); border-color: rgba(208, 59, 59, .6); }
+h4 .val-tag { font-size: 12px; vertical-align: middle; }
+.fng-bar.val-bar { background: linear-gradient(90deg, #0ca30c 0%, #5cb85c 25%, #6f6e69 42%, #6f6e69 58%, #e07b39 75%, #d03b3b 100%); }
+
+/* Option chain & tickets */
+.opt-kinds { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 4px 0 10px; }
+.opt-kinds .seg-control { align-items: center; }
+.opt-kinds .seg-control > .muted { margin-right: 2px; text-transform: uppercase; letter-spacing: .06em; font-size: 11px; font-weight: 700; }
+table.chain tr.pick { cursor: pointer; }
+table.chain tr.pick:focus-visible td { outline: 2px solid var(--accent); outline-offset: -2px; }
+table.chain td.strong { font-weight: 700; }
+.metric > span + b + span { font-size: 11.5px; }
+.note.warn { box-shadow: inset 3px 0 0 #fab219; }
+
+/* Deal pop-up: check your finances and borrow before deciding */
+.deal-tools { margin-top: 14px; padding: 12px; border: 1px dashed var(--border); border-radius: 12px; background: var(--surface); }
+.deal-tools-head { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; margin-bottom: 8px; }
+.deal-tools h4 { margin: 12px 0 4px; }
+.deal-fin { margin: 10px 0 0; align-items: start; }
+.deal-fin .card { margin: 0; }
+table.data.market th, table.data.market td { padding-left: 6px; padding-right: 6px; }

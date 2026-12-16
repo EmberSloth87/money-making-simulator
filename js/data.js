@@ -108,41 +108,60 @@
    *   earnVol  size of quarterly earnings surprises (individual companies only)
    *   yield    annual dividend yield at the starting price; divGrowth = annual dividend growth
    */
+  /*
+   * val: how the security is valued. metric 'pe' = price ÷ earnings, 'pffo' = price ÷ funds from
+   * operations (how REITs are valued), 'ps' = price ÷ sales (for companies that lose money),
+   * 'trend' = price vs. its long-run trend (gold and crypto earn nothing to value them by).
+   * fair = the multiple the market normally pays at a ~4% interest rate. noise = how much of the
+   * everyday price noise is mood rather than business (default 0.5). No val (the bond fund):
+   * its price is set by interest rates.
+   */
   const SECURITIES = [
     { id: 'idx', ticker: 'L500', name: 'Liberty 500 Index Fund', sector: 'Index Fund', icon: '🗽', price: [95, 110],
+      val: { metric: 'pe', fair: 19 },
       vol: 0.043, drift: 0.0072, corr: 0.98, beta: 1.0, cyc: 1.0, rateSens: -1.5, jump: 0.01, earnVol: 0, yield: 0.015, divGrowth: 0.05, equity: true,
       desc: 'Owns a slice of 500 large companies at once. Instant diversification, low fees, and historically about 7–10% a year — with bumpy years along the way.' },
     { id: 'mega', ticker: 'MGBT', name: 'MegaByte Technologies', sector: 'Big Tech', icon: '🖥️', price: [160, 220],
+      val: { metric: 'pe', fair: 27 },
       vol: 0.075, drift: 0.0088, corr: 0.75, beta: 1.15, cyc: 1.1, rateSens: -2, jump: 0.015, earnVol: 0.05, yield: 0.006, divGrowth: 0.08, equity: true,
       desc: 'A profitable tech giant (cloud, phones, search). Grows faster than the market but swings harder, and pays only a tiny dividend.' },
     { id: 'nrlx', ticker: 'NRLX', name: 'NeuraLux AI', sector: 'Artificial Intelligence', icon: '🤖', price: [35, 60],
+      val: { metric: 'pe', fair: 48 },
       vol: 0.16, drift: 0.016, corr: 0.55, beta: 1.6, cyc: 1.6, rateSens: -3.5, jump: 0.03, earnVol: 0.12, yield: 0, divGrowth: 0, equity: true,
       desc: 'A red-hot AI "growth stock". Priced on future dreams, so it can double or halve in months. Pays no dividend.' },
     { id: 'vitl', ticker: 'VITL', name: 'Vitalis Health', sector: 'Healthcare', icon: '🩺', price: [65, 90],
+      val: { metric: 'pe', fair: 17 },
       vol: 0.052, drift: 0.0065, corr: 0.5, beta: 0.7, cyc: 0.4, rateSens: -0.8, jump: 0.015, earnVol: 0.04, yield: 0.021, divGrowth: 0.05, equity: true,
       desc: 'Hospitals and drugs. People need healthcare in good times and bad, so it\'s fairly "defensive" — except around drug-trial news.' },
     { id: 'frsh', ticker: 'FRSH', name: 'FreshCart Grocers', sector: 'Grocery Chain', icon: '🛒', price: [30, 48],
+      val: { metric: 'pe', fair: 15 },
       vol: 0.0375, drift: 0.0057, corr: 0.4, beta: 0.5, cyc: 0.2, rateSens: -0.8, jump: 0.01, earnVol: 0.03, yield: 0.033, divGrowth: 0.04, equity: true,
       desc: 'Everybody buys groceries, even in a recession. A slow-growing, low-volatility "consumer staples" stock with a reliable dividend.' },
     { id: 'volt', ticker: 'VLTV', name: 'Voltrive Motors', sector: 'Electric Vehicles', icon: '🚘', price: [40, 80],
+      val: { metric: 'pe', fair: 35 },
       vol: 0.13, drift: 0.012, corr: 0.6, beta: 1.5, cyc: 1.7, rateSens: -3, jump: 0.025, earnVol: 0.1, yield: 0, divGrowth: 0, equity: true,
       desc: 'An EV upstart. Car sales are "cyclical" — they boom with the economy and crater in recessions. Very volatile.' },
     { id: 'hlio', ticker: 'HLIO', name: 'Helios Energy', sector: 'Energy', icon: '⛽', price: [25, 40],
+      val: { metric: 'pe', fair: 11 },
       vol: 0.07, drift: 0.0057, corr: 0.45, beta: 0.85, cyc: 0.9, rateSens: -1, jump: 0.015, earnVol: 0.05, yield: 0.048, divGrowth: 0.02, equity: true,
       desc: 'Oil, gas and solar farms. Moves with energy prices and pays a high dividend — which can be cut when times are tough.' },
     { id: 'keyr', ticker: 'KEYR', name: 'Keystone Realty REIT', sector: 'Real Estate Trust', icon: '🏙️', price: [20, 30],
+      val: { metric: 'pffo', fair: 15 },
       vol: 0.055, drift: 0.0035, corr: 0.55, beta: 0.9, cyc: 0.9, rateSens: -4, jump: 0.01, earnVol: 0.03, yield: 0.068, divGrowth: 0.03, equity: true,
       desc: 'A Real Estate Investment Trust: owns apartments and malls and must pay out most of its rent as dividends. Sensitive to interest rates.' },
     { id: 'tbnd', ticker: 'TBND', name: 'Steadfast Treasury Bond Fund', sector: 'Bonds', icon: '🏛️', price: [48, 52],
       vol: 0.0145, drift: 0.0012, corr: -0.15, beta: 0, cyc: -0.3, rateSens: -6, jump: 0, earnVol: 0, yield: 0.045, divGrowth: 0, equity: false, bond: true,
       desc: 'Government bonds: very low risk. When interest rates rise, bond prices fall (and vice versa), but the fund\'s payouts drift toward current rates.' },
     { id: 'aurm', ticker: 'AURM', name: 'Aurum Gold Trust', sector: 'Gold', icon: '🥇', price: [80, 100],
+      val: { metric: 'trend', fair: 1 },
       vol: 0.046, drift: 0.004, corr: -0.15, beta: 0, cyc: -0.5, rateSens: -1, jump: 0.01, earnVol: 0, yield: 0, divGrowth: 0, equity: false,
       desc: 'Physical gold. Pays nothing, but often rises when markets panic — a classic "safe haven" and diversifier.' },
     { id: 'kryx', ticker: 'KRYX', name: 'Kryptonix', sector: 'Cryptocurrency', icon: '🪙', price: [90, 160],
+      val: { metric: 'trend', fair: 1, noise: 0.3 },
       vol: 0.216, drift: 0.028, corr: 0.35, beta: 0, cyc: 1.5, rateSens: -3, jump: 0.04, earnVol: 0, yield: 0, divGrowth: 0, equity: false, crypto: true,
       desc: 'A digital currency with no earnings or dividends — its price is pure supply and demand. Extreme swings of 30%+ in a month are common.' },
     { id: 'penny', ticker: 'QLWD', name: 'QuantumLeap Widgets', sector: 'Penny Stock', icon: '🎲', price: [1.5, 4],
+      val: { metric: 'ps', fair: 2 },
       vol: 0.275, drift: 0.01, corr: 0.3, beta: 1.5, cyc: 2.0, rateSens: -2, jump: 0.05, earnVol: 0.2, yield: 0, divGrowth: 0, equity: true, penny: true,
       desc: 'A tiny speculative company. Penny stocks can 10× on hype — or go bankrupt and wipe out shareholders entirely.' }
   ];
@@ -161,37 +180,39 @@
    * Market news. shocks: per-security % move ranges. equity: market-wide move (scaled by beta).
    * re: real-estate price move. rate: interest-rate change. div: dividend change. econ: economy shift.
    * econW: weight multipliers depending on the current economy.
+   * fundamental: the share of the price move that reflects a real change in the business (its
+   * earnings and fair value); the rest is investor mood, which fades. Defaults to 0.5.
    */
   const NEWS = [
-    { id: 'ai_breakthrough', w: 3, tone: 'good', text: 'NeuraLux AI unveils a breakthrough model — AI stocks soar.', shocks: { nrlx: [0.18, 0.45], mega: [0.03, 0.08] } },
-    { id: 'ai_bubble', w: 2.5, tone: 'bad', text: 'Analysts warn of an AI bubble; investors rush for the exits.', shocks: { nrlx: [-0.35, -0.15], mega: [-0.08, -0.02] }, fear: 0.1 },
-    { id: 'ai_regulation', w: 1.5, tone: 'bad', text: 'New AI safety regulations will slow product launches.', shocks: { nrlx: [-0.2, -0.08] } },
+    { id: 'ai_breakthrough', w: 3, tone: 'good', text: 'NeuraLux AI unveils a breakthrough model — AI stocks soar.', shocks: { nrlx: [0.18, 0.45], mega: [0.03, 0.08] }, fundamental: 0.6 },
+    { id: 'ai_bubble', w: 2.5, tone: 'bad', text: 'Analysts warn of an AI bubble; investors rush for the exits.', shocks: { nrlx: [-0.35, -0.15], mega: [-0.08, -0.02] }, fear: 0.1, fundamental: 0.1 },
+    { id: 'ai_regulation', w: 1.5, tone: 'bad', text: 'New AI safety regulations will slow product launches.', shocks: { nrlx: [-0.2, -0.08] }, fundamental: 0.8 },
     { id: 'rate_cut', w: 2, tone: 'good', text: 'The central bank cuts interest rates to {rate}%.', rate: [-0.5, -0.25], equity: [0.005, 0.025], re: [0.01, 0.025], fear: -0.1, econW: { recession: 2.5, boom: 0.4 } },
     { id: 'rate_hike', w: 2, tone: 'bad', text: 'The central bank hikes interest rates to {rate}%.', rate: [0.25, 0.5], equity: [-0.025, -0.005], re: [-0.025, -0.005], fear: 0.1, econW: { boom: 2.5, recession: 0.3 } },
-    { id: 'crypto_crash', w: 1.5, tone: 'bad', text: 'A major crypto exchange collapses. Kryptonix plunges.', shocks: { kryx: [-0.55, -0.25] } },
-    { id: 'crypto_rally', w: 2, tone: 'good', text: 'A big payment network starts accepting Kryptonix — crypto rallies!', shocks: { kryx: [0.25, 0.7] } },
-    { id: 'crypto_hack', w: 1, tone: 'bad', text: 'Hackers drain a popular crypto wallet app. Confidence in crypto slips.', shocks: { kryx: [-0.3, -0.12] } },
-    { id: 'tech_earnings', w: 2, tone: 'good', text: 'MegaByte crushes earnings estimates on booming cloud sales.', shocks: { mega: [0.07, 0.16] } },
-    { id: 'tech_antitrust', w: 1.5, tone: 'bad', text: 'Regulators sue MegaByte Technologies over antitrust concerns.', shocks: { mega: [-0.15, -0.06] } },
-    { id: 'drug_approval', w: 1.5, tone: 'good', text: 'Vitalis Health wins approval for a blockbuster new drug.', shocks: { vitl: [0.08, 0.2] } },
-    { id: 'health_reform', w: 1.2, tone: 'bad', text: 'Healthcare reform squeezes hospital profits.', shocks: { vitl: [-0.14, -0.05] } },
-    { id: 'grocery_record', w: 1.2, tone: 'good', text: 'FreshCart posts record sales and raises its dividend.', shocks: { frsh: [0.04, 0.1] }, div: { frsh: 0.08 } },
-    { id: 'grocery_war', w: 1.2, tone: 'bad', text: 'A grocery price war erupts; FreshCart margins get crushed.', shocks: { frsh: [-0.12, -0.05] } },
-    { id: 'oil_spike', w: 1.5, tone: 'neutral', text: 'Oil prices spike on supply fears. Energy up, everything else down.', shocks: { hlio: [0.12, 0.25] }, equity: [-0.03, -0.01] },
-    { id: 'energy_glut', w: 1.2, tone: 'bad', text: 'An energy glut sends oil and gas prices tumbling.', shocks: { hlio: [-0.18, -0.07] } },
-    { id: 'helios_div_cut', w: 0.8, tone: 'bad', text: 'Helios Energy slashes its dividend by 35%.', shocks: { hlio: [-0.12, -0.05] }, div: { hlio: -0.35 } },
-    { id: 'ev_credits', w: 1.5, tone: 'good', text: 'Expanded EV tax credits spark a buying frenzy at Voltrive.', shocks: { volt: [0.15, 0.35] } },
-    { id: 'ev_recall', w: 1.2, tone: 'bad', text: 'Voltrive recalls 200,000 vehicles over battery fires.', shocks: { volt: [-0.3, -0.12] } },
-    { id: 'gold_rush', w: 1.2, tone: 'good', text: 'Nervous investors pile into gold as a safe haven.', shocks: { aurm: [0.06, 0.14] } },
-    { id: 'reit_boom', w: 1, tone: 'good', text: 'Keystone Realty REIT raises its dividend after strong leasing.', shocks: { keyr: [0.05, 0.11] }, div: { keyr: 0.06 } },
-    { id: 'housing_boom', w: 1.5, tone: 'good', text: 'Housing boom! Home prices jump as buyers bid up listings.', re: [0.03, 0.07], shocks: { keyr: [0.03, 0.07] } },
-    { id: 'housing_slump', w: 1.3, tone: 'bad', text: 'Housing slump: listings pile up and prices fall.', re: [-0.09, -0.03], shocks: { keyr: [-0.09, -0.03] } },
-    { id: 'penny_contract', w: 1, tone: 'good', text: '{penny} lands a surprise government contract!', shocks: { penny: [0.5, 1.6] } },
-    { id: 'penny_scandal', w: 1, tone: 'bad', text: '{penny} is under investigation for accounting fraud.', shocks: { penny: [-0.6, -0.3] } },
-    { id: 'market_crash', w: 0.7, tone: 'bad', text: '🚨 Stock market crash! Panic selling wipes out trillions.', equity: [-0.28, -0.14], shocks: { kryx: [-0.45, -0.2], aurm: [0.04, 0.1], tbnd: [0.01, 0.03] }, re: [-0.05, -0.01], econ: 'recession', fear: 0.9, econW: { boom: 1.8, recession: 0.3 } },
-    { id: 'bull_rally', w: 1.5, tone: 'good', text: 'Bull run! Stocks rally to record highs.', equity: [0.05, 0.11], shocks: { kryx: [0.05, 0.2] }, fear: -0.2, econW: { boom: 1.5, recession: 0.5 } },
+    { id: 'crypto_crash', w: 1.5, tone: 'bad', text: 'A major crypto exchange collapses. Kryptonix plunges.', shocks: { kryx: [-0.55, -0.25] }, fundamental: 0.7 },
+    { id: 'crypto_rally', w: 2, tone: 'good', text: 'A big payment network starts accepting Kryptonix — crypto rallies!', shocks: { kryx: [0.25, 0.7] }, fundamental: 0.6 },
+    { id: 'crypto_hack', w: 1, tone: 'bad', text: 'Hackers drain a popular crypto wallet app. Confidence in crypto slips.', shocks: { kryx: [-0.3, -0.12] }, fundamental: 0.7 },
+    { id: 'tech_earnings', w: 2, tone: 'good', text: 'MegaByte crushes earnings estimates on booming cloud sales.', shocks: { mega: [0.07, 0.16] }, fundamental: 0.9 },
+    { id: 'tech_antitrust', w: 1.5, tone: 'bad', text: 'Regulators sue MegaByte Technologies over antitrust concerns.', shocks: { mega: [-0.15, -0.06] }, fundamental: 0.7 },
+    { id: 'drug_approval', w: 1.5, tone: 'good', text: 'Vitalis Health wins approval for a blockbuster new drug.', shocks: { vitl: [0.08, 0.2] }, fundamental: 0.9 },
+    { id: 'health_reform', w: 1.2, tone: 'bad', text: 'Healthcare reform squeezes hospital profits.', shocks: { vitl: [-0.14, -0.05] }, fundamental: 0.9 },
+    { id: 'grocery_record', w: 1.2, tone: 'good', text: 'FreshCart posts record sales and raises its dividend.', shocks: { frsh: [0.04, 0.1] }, div: { frsh: 0.08 }, fundamental: 0.9 },
+    { id: 'grocery_war', w: 1.2, tone: 'bad', text: 'A grocery price war erupts; FreshCart margins get crushed.', shocks: { frsh: [-0.12, -0.05] }, fundamental: 0.8 },
+    { id: 'oil_spike', w: 1.5, tone: 'neutral', text: 'Oil prices spike on supply fears. Energy up, everything else down.', shocks: { hlio: [0.12, 0.25] }, equity: [-0.03, -0.01], fundamental: 0.6 },
+    { id: 'energy_glut', w: 1.2, tone: 'bad', text: 'An energy glut sends oil and gas prices tumbling.', shocks: { hlio: [-0.18, -0.07] }, fundamental: 0.8 },
+    { id: 'helios_div_cut', w: 0.8, tone: 'bad', text: 'Helios Energy slashes its dividend by 35%.', shocks: { hlio: [-0.12, -0.05] }, div: { hlio: -0.35 }, fundamental: 0.8 },
+    { id: 'ev_credits', w: 1.5, tone: 'good', text: 'Expanded EV tax credits spark a buying frenzy at Voltrive.', shocks: { volt: [0.15, 0.35] }, fundamental: 0.7 },
+    { id: 'ev_recall', w: 1.2, tone: 'bad', text: 'Voltrive recalls 200,000 vehicles over battery fires.', shocks: { volt: [-0.3, -0.12] }, fundamental: 0.8 },
+    { id: 'gold_rush', w: 1.2, tone: 'good', text: 'Nervous investors pile into gold as a safe haven.', shocks: { aurm: [0.06, 0.14] }, fundamental: 0.1 },
+    { id: 'reit_boom', w: 1, tone: 'good', text: 'Keystone Realty REIT raises its dividend after strong leasing.', shocks: { keyr: [0.05, 0.11] }, div: { keyr: 0.06 }, fundamental: 0.9 },
+    { id: 'housing_boom', w: 1.5, tone: 'good', text: 'Housing boom! Home prices jump as buyers bid up listings.', re: [0.03, 0.07], shocks: { keyr: [0.03, 0.07] }, fundamental: 0.7 },
+    { id: 'housing_slump', w: 1.3, tone: 'bad', text: 'Housing slump: listings pile up and prices fall.', re: [-0.09, -0.03], shocks: { keyr: [-0.09, -0.03] }, fundamental: 0.7 },
+    { id: 'penny_contract', w: 1, tone: 'good', text: '{penny} lands a surprise government contract!', shocks: { penny: [0.5, 1.6] }, fundamental: 0.7 },
+    { id: 'penny_scandal', w: 1, tone: 'bad', text: '{penny} is under investigation for accounting fraud.', shocks: { penny: [-0.6, -0.3] }, fundamental: 0.7 },
+    { id: 'market_crash', w: 0.7, tone: 'bad', text: '🚨 Stock market crash! Panic selling wipes out trillions.', equity: [-0.28, -0.14], shocks: { kryx: [-0.45, -0.2], aurm: [0.04, 0.1], tbnd: [0.01, 0.03] }, re: [-0.05, -0.01], econ: 'recession', fear: 0.9, econW: { boom: 1.8, recession: 0.3 }, fundamental: 0.3 },
+    { id: 'bull_rally', w: 1.5, tone: 'good', text: 'Bull run! Stocks rally to record highs.', equity: [0.05, 0.11], shocks: { kryx: [0.05, 0.2] }, fear: -0.2, econW: { boom: 1.5, recession: 0.5 }, fundamental: 0.2 },
     { id: 'jobs_report', w: 1.5, tone: 'good', text: 'Blowout jobs report: unemployment hits a record low.', equity: [0.01, 0.03] },
-    { id: 'recession_warning', w: 1.2, tone: 'bad', text: 'Economists warn a recession may be coming.', equity: [-0.06, -0.02], fear: 0.2 }
+    { id: 'recession_warning', w: 1.2, tone: 'bad', text: 'Economists warn a recession may be coming.', equity: [-0.06, -0.02], fear: 0.2, fundamental: 0.4 }
   ];
 
   // Luxury temptations (forced spending — choose to pay cash or put it on a credit card).

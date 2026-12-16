@@ -17,6 +17,10 @@
  *     prices higher (and calms volatility), fear makes it dump stocks for bonds and gold
  *     (and makes every swing bigger). Moves driven purely by mood fade over the following
  *     months, so extreme greed tends to precede weak returns and extreme fear strong ones.
+ *   • every stock has a fair value built from its fundamentals (earnings × the multiple investors
+ *     normally pay). Earnings and business news move the fundamentals; mood and part of the
+ *     everyday noise move only the price. The gap closes slowly, so overvalued stocks tend to lag
+ *     (and are more prone to sudden drops) while undervalued ones tend to catch up.
  */
 (function (global) {
   'use strict';
@@ -123,8 +127,9 @@
   function newsMoodWeight(state, n) {
     const g = greed(state.market), gp = Math.max(0, g), fp = Math.max(0, -g);
     switch (n.id) {
-      case 'market_crash': return 1 + 2 * gp * gp;
-      case 'ai_bubble': case 'crypto_crash': return 1 + gp;
+      case 'market_crash': return (1 + 2 * gp * gp) * (1 + 2 * Math.max(0, valGap(state.market.securities.idx)));
+      case 'ai_bubble': return (1 + gp) * (1 + 2 * Math.max(0, valGap(state.market.securities.nrlx)));
+      case 'crypto_crash': return 1 + gp;
       case 'bull_rally': case 'crypto_rally': return 1 + 0.8 * gp;
       case 'gold_rush': return 1 + 1.5 * fp;
       default: return 1;
@@ -132,6 +137,70 @@
   }
 
   const combine = (a, b) => (1 + (a || 0)) * (1 + b) - 1;
+
+  // ------------------------------------------------------------------ valuation
+  const VAL_REVERT = 0.02;  // share of the price ↔ fair-value gap that closes each month (about a fifth a year)
+  const VAL_NOISE = 0.5;    // share of everyday price noise (as a standard deviation) that is mood, not business
+  const FUND_SHARE = 0.5;   // share of a news, rumor or jump move that is real business change (unless the news says)
+  const VAL_BANDS = [
+    { max: -0.25, id: 'deep', label: 'Deeply undervalued', trend: 'Far below its trend', tone: 'good' },
+    { max: -0.08, id: 'under', label: 'Undervalued', trend: 'Below its trend', tone: 'good' },
+    { max: 0.08, id: 'fair', label: 'Fairly valued', trend: 'Near its trend', tone: 'neutral' },
+    { max: 0.25, id: 'over', label: 'Overvalued', trend: 'Above its trend', tone: 'bad' },
+    { max: Infinity, id: 'xover', label: 'Very overvalued', trend: 'Far above its trend', tone: 'bad' }
+  ];
+  const fundShareOf = (n) => (n.fundamental != null ? n.fundamental : FUND_SHARE);
+  const noiseOf = (s) => (s.val && s.val.noise != null ? s.val.noise : VAL_NOISE);
+
+  /** Fair value per share: fundamentals × the multiple investors normally pay at today's interest rates. */
+  function fairValue(s) { return s.fund * s.val.fair * (s.rateAdj || 1); }
+  /** log(price ÷ fair value): positive = overvalued. */
+  function valGap(s) { return s.fund && s.val ? Math.log(s.price / fairValue(s)) : 0; }
+  /** How far the price typically strays from fair value (one standard deviation of the gap). */
+  function gapScale(s) { return noiseOf(s) * (s.dvol || s.vol) / Math.sqrt(2 * VAL_REVERT); }
+
+  /** Set fundamentals so the price starts near (rng: randomly around) fair value. */
+  function initValuation(s, rng) {
+    s.rateAdj = 1;
+    s.valHist = [];
+    if (!s.val) { s.fund = null; return; }
+    const g = rng ? Math.max(-2, Math.min(2, rng.normal())) * 0.7 * gapScale(s) : 0;
+    s.fund = s.price / s.val.fair * Math.exp(-g);
+  }
+
+  /** Older saves: add fundamentals to securities that don't have them yet. */
+  function ensureValuation(state) {
+    const m = state.market;
+    for (const id of m.order) {
+      const s = m.securities[id];
+      if (s.val !== undefined && (s.fund || !s.val)) continue;
+      const d = D().SECURITIES.find((x) => x.id === id);
+      s.val = d && d.val ? Object.assign({}, d.val) : null;
+      calibrate(s);
+      initValuation(s, null);
+    }
+  }
+
+  /** Valuation numbers for the UI. */
+  function valuation(state, s) {
+    if (s.bond) {
+      const y = currentYield(s), rate = state.market.rate / 100;
+      return { metric: 'bond', yield: y, rate, spread: y - rate, duration: -s.rateSens };
+    }
+    if (!s.val || !s.fund) return null;
+    const fairMultiple = s.val.fair * (s.rateAdj || 1);
+    const fair = s.fund * fairMultiple;
+    const gap = Math.log(s.price / fair);
+    const premium = s.price / fair - 1;
+    const closed = 1 - Math.pow(1 - VAL_REVERT, 12); // share of the gap expected to close in a year
+    return {
+      metric: s.val.metric, perShare: s.fund, multiple: s.price / s.fund, baseMultiple: s.val.fair, fairMultiple, fairPrice: fair,
+      gap, premium, band: VAL_BANDS.find((b) => premium < b.max),
+      pull: Math.exp(-gap * closed) - 1, closed,
+      growth: s.drift * 12, typical: Math.exp(gapScale(s)) - 1,
+      history: s.valHist || []
+    };
+  }
 
   /*
    * Calibration. Each security's `vol` is its target TOTAL volatility. News, earnings,
@@ -143,7 +212,9 @@
   function calibrate(s) {
     const news = D().NEWS;
     const totalW = news.reduce((a, n) => a + n.w, 0);
-    let newsMean = 0, newsM2 = 0, rateM2 = 0.12 * 0.25 * 0.25;
+    let newsMean = 0, newsM2 = 0, moodLog = 0, rateM2 = 0.12 * 0.25 * 0.25;
+    // Average log move of a shock drawn uniformly from [a, b] (prices compound, so this is what matters for drift).
+    const logMean = (r) => { let t = 0; for (let i = 0; i < 8; i++) t += Math.log(Math.max(0.02, 1 + r[0] + (r[1] - r[0]) * (i + 0.5) / 8)); return t / 8; };
     for (const n of news) {
       const p = NEWS_PER_MONTH * n.w / totalW;
       const parts = [];
@@ -154,6 +225,7 @@
       const m1 = parts.reduce((a, r) => a + (r[0] + r[1]) / 2, 0);
       const v = parts.reduce((a, r) => a + Math.pow(r[1] - r[0], 2) / 12, 0);
       newsMean += p * m1;
+      moodLog += p * (1 - fundShareOf(n)) * parts.reduce((a, r) => a + logMean(r), 0);
       newsM2 += p * (m1 * m1 + v);
     }
     const newsVar = newsM2 - newsMean * newsMean;
@@ -164,6 +236,8 @@
     const total = s.vol * s.vol;
     s.dvol = Math.sqrt(Math.max(0.3 * total, total - newsVar - earnVar - rateVar - jumpVar));
     s.dDrift = s.drift - newsMean - jumpMean;
+    // Fundamentals only take part of the news and jumps; this keeps their average growth equal to the price's.
+    s.fAdj = moodLog + noiseOf(s) * jumpMean;
   }
 
   function initMarket(state, rng) {
@@ -190,10 +264,12 @@
         vol: s.vol, drift: s.drift, corr: s.corr, beta: s.beta, cyc: s.cyc, rateSens: s.rateSens,
         jump: s.jump, earnVol: s.earnVol, yield: s.yield, divGrowth: s.divGrowth,
         equity: !!s.equity, crypto: !!s.crypto, penny: !!s.penny, bond: !!s.bond,
+        val: s.val ? Object.assign({}, s.val) : null,
         price, prevPrice: price, div: 0, v: 1, history: []
       };
       m.securities[s.id].sent = sentExposure(m.securities[s.id]);
       calibrate(m.securities[s.id]);
+      initValuation(m.securities[s.id], rng);
       m.order.push(s.id);
     }
     state.market = m;
@@ -217,10 +293,12 @@
   /** Volatility right now (target × clustering × market fear) — what the UI shows. */
   function currentVol(state, s) { return s.vol * Math.sqrt(s.v) * fearImpact(state, s); }
 
-  function stepPrices(state, rng, shocks, rateDelta) {
+  function stepPrices(state, rng, shocks, rateDelta, fundShocks) {
     const { cents, clamp } = C();
     const m = state.market;
+    fundShocks = fundShocks || {};
     const zm = rng.normal();
+    const zmMood = rng.normal(); // market-wide mood noise (moves prices, not fundamentals)
     m.movers = [];
     // Mood: this month's herd push, minus part of the froth built up by earlier mood swings.
     const g = greed(m);
@@ -229,16 +307,34 @@
     for (const id of m.order) {
       const s = m.securities[id];
       const sigma = s.dvol * Math.sqrt(s.v) * fearImpact(state, s);
-      const z = s.corr * zm + Math.sqrt(Math.max(0, 1 - s.corr * s.corr)) * rng.normal();
-      let r = s.dDrift + ECON_DRIFT[m.economy] * s.cyc - (sigma * sigma) / 2 + sigma * z;
+      const idio = Math.sqrt(Math.max(0, 1 - s.corr * s.corr));
+      const zf = s.corr * zm + idio * rng.normal();
+      // Valued securities split everyday noise into business news (moves fair value too) and mood
+      // (moves only the price). The total keeps the same volatility.
+      const valued = !!(s.fund && s.val);
+      let z = zf, fz = 0;
+      if (valued) {
+        const nz = noiseOf(s);
+        fz = Math.sqrt(1 - nz * nz) * zf;
+        z = fz + nz * (s.corr * zmMood + idio * rng.normal());
+      }
+      const base = s.dDrift + ECON_DRIFT[m.economy] * s.cyc - (sigma * sigma) / 2;
+      let r = base + sigma * z;
       r += sentMove * (s.sent != null ? s.sent : sentExposure(s));
-      // Fat tails: rare sudden jumps, more likely when fear is high (and more often down than up).
-      let jumped = false;
+      // The gap between price and fair value slowly closes: overvalued prices drift down, undervalued up.
+      const gap = valued ? valGap(s) : 0;
+      r -= VAL_REVERT * gap;
+      // Fat tails: rare sudden jumps, more likely when fear is high (and more often down than up —
+      // especially for an overvalued stock; an undervalued one is likelier to pop).
+      let jumped = false, jumpR = 0;
       if (s.jump && rng.chance(s.jump * m.fear)) {
-        r += (rng.chance(0.45) ? 1 : -1) * rng.float(2, 4) * s.vol;
+        const upP = valued ? clamp(0.45 - 0.6 * gap, 0.15, 0.75) : 0.45;
+        jumpR = (rng.chance(upP) ? 1 : -1) * rng.float(2, 4) * s.vol;
+        r += jumpR;
         jumped = true;
       }
-      if (rateDelta) r += Math.log(Math.max(0.05, 1 + s.rateSens * rateDelta / 100));
+      const rateR = rateDelta ? Math.log(Math.max(0.05, 1 + s.rateSens * rateDelta / 100)) : 0;
+      r += rateR;
       if (shocks[id]) r += Math.log(Math.max(0.02, 1 + shocks[id]));
       // Volatility clustering (GARCH-style): v' = ω + α·ε² + β·v with ω=0.1, α=0.1, β=0.8, where
       // ε is this month's whole surprise measured against the target volatility. A big move raises
@@ -250,6 +346,16 @@
       s.history.push(s.price);
       if (s.history.length > 120) s.history.shift();
       if (jumped) m.movers.push(id);
+      if (valued) {
+        // Fundamentals: the same trend and economy as the price, the business part of the noise,
+        // news and jumps, and all of any earnings surprise. Rate changes move the fair multiple instead.
+        let f = base + (s.fAdj || 0) + sigma * fz + (1 - noiseOf(s)) * jumpR;
+        if (fundShocks[id]) f += fundShocks[id];
+        s.fund *= Math.exp(f);
+        if (rateR) s.rateAdj = (s.rateAdj || 1) * Math.exp(rateR);
+        (s.valHist || (s.valHist = [])).push(Math.round(valGap(s) * 10000) / 10000);
+        if (s.valHist.length > 120) s.valHist.shift();
+      }
     }
     let reR = RE_DRIFT[m.economy] + 0.008 * rng.normal();
     if (rateDelta) reR -= rateDelta * 0.01;
@@ -261,17 +367,24 @@
     m.fear = clamp(fearTarget + 0.7 * (m.fear - fearTarget), 0.7, 2.5);
   }
 
-  function applyNews(state, rng, n, shocks, headlines) {
+  /** Add a price shock; `share` of it (in log terms) is real business change and moves fair value too. */
+  function addShock(shocks, fundShocks, id, v, share) {
+    shocks[id] = combine(shocks[id], v);
+    if (fundShocks && share) fundShocks[id] = (fundShocks[id] || 0) + share * Math.log(Math.max(0.02, 1 + v));
+  }
+
+  function applyNews(state, rng, n, shocks, headlines, fundShocks) {
     const { clamp, roundTo } = C();
     const m = state.market;
+    const share = fundShareOf(n);
     if (n.equity) {
       const v = rng.range(n.equity);
       for (const id of m.order) {
         const s = m.securities[id];
-        if (s.equity) shocks[id] = combine(shocks[id], v * s.beta);
+        if (s.equity) addShock(shocks, fundShocks, id, v * s.beta, share);
       }
     }
-    if (n.shocks) for (const id in n.shocks) shocks[id] = combine(shocks[id], rng.range(n.shocks[id]));
+    if (n.shocks) for (const id in n.shocks) addShock(shocks, fundShocks, id, rng.range(n.shocks[id]), share);
     if (n.re) shocks.__re = combine(shocks.__re, rng.range(n.re));
     if (n.rate) {
       let d = roundTo(rng.range(n.rate), 0.25);
@@ -305,6 +418,7 @@
     const m = state.market;
     const headlines = [];
     const rateBefore = m.rate;
+    ensureValuation(state);
 
     // 1. Economy cycle
     const transitions = {
@@ -324,7 +438,7 @@
     }
 
     // 2. News
-    const shocks = {};
+    const shocks = {}, fundShocks = {};
     m.sentPush = 0;
     const count = rng.chance(0.4) ? (rng.chance(0.2) ? 2 : 1) : 0;
     const used = new Set();
@@ -332,12 +446,12 @@
       const pool = D().NEWS.filter((n) => !used.has(n.id));
       const n = rng.weighted(pool, (it) => it.w * ((it.econW && it.econW[m.economy]) || 1) * newsMoodWeight(state, it));
       used.add(n.id);
-      applyNews(state, rng, n, shocks, headlines);
+      applyNews(state, rng, n, shocks, headlines, fundShocks);
     }
 
     // 3. Rumors (stock tips) that play out this month
     for (const ps of m.pendingShocks) {
-      shocks[ps.sec] = combine(shocks[ps.sec], ps.pct);
+      addShock(shocks, fundShocks, ps.sec, ps.pct, FUND_SHARE);
       const s = m.securities[ps.sec];
       if (s) {
         headlines.push(ps.pct > 0
@@ -354,7 +468,7 @@
         const s = m.securities[id];
         if (!s.earnVol) continue;
         const surprise = clamp(rng.normal() * s.earnVol, -0.45, 0.6);
-        shocks[id] = combine(shocks[id], surprise);
+        addShock(shocks, fundShocks, id, surprise, 1); // earnings are fundamentals
         results.push({ s, surprise });
       }
       results.sort((a, b) => b.surprise - a.surprise);
@@ -378,7 +492,7 @@
     if (m.rateHistory.length > 120) m.rateHistory.shift();
 
     // 6. Prices (including the effect of any interest-rate change)
-    stepPrices(state, rng, shocks, m.rate - rateBefore);
+    stepPrices(state, rng, shocks, m.rate - rateBefore, fundShocks);
     const moodHeadline = stepSentiment(state, rng, m.sentPush);
     m.sentPush = 0;
     if (moodHeadline) headlines.push(moodHeadline);
@@ -402,6 +516,7 @@
         s.price = cents(s.price / k);
         s.prevPrice = s.prevPrice / k;
         s.div = s.div / k;
+        if (s.fund) s.fund /= k;
         s.history = s.history.map((h) => cents(h / k));
         for (const p of state.players) {
           const h = p.holdings[id];
@@ -426,6 +541,7 @@
       m.pennyGeneration++;
       const price = cents(rng.float(1.5, 4));
       Object.assign(pn, { ticker: relist.ticker, name: relist.name, price, prevPrice: price, history: [price], v: 1 });
+      initValuation(pn, null);
       headlines.push({ text: `🆕 New listing: ${pn.name} (${pn.ticker}) starts trading at $${price.toFixed(2)}.`, tone: 'neutral', lesson: '' });
     }
     return headlines;
@@ -482,6 +598,7 @@
   MMS.Market = {
     initMarket, update, calibrate, mortgageRate, baseMortgageRate, currentVol,
     annualVol, periodReturn, maxDrawdown, currentYield, riskLevel,
+    valuation, valGap, fairValue, ensureValuation, VAL_BANDS, VAL_REVERT,
     ECON_LABELS, NEWS_LESSONS, MOODS, sentimentMood, sentExposure, greed,
     sentiment: (state) => sentimentOf(state.market)
   };

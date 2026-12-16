@@ -668,7 +668,8 @@
     let stockSplit = 0;
     for (const id of Object.keys(p.holdings)) {
       const h = p.holdings[id];
-      const give = Math.floor(h.shares / 2);
+      // Shares backing covered calls stay with you (they're promised to the option buyer).
+      const give = Math.min(Math.floor(h.shares / 2), MMS.Options ? MMS.Options.freeShares(p, id) : h.shares);
       if (give <= 0) continue;
       stockSplit += give * state.market.securities[id].price;
       h.costBasis = cents(h.costBasis * (h.shares - give) / h.shares);
@@ -732,9 +733,9 @@
     return card(state, {
       kind: 'deal', type: 'deal', icon: deal.icon, title: deal.title, text: deal.desc, tone: 'deal', deal,
       lesson: DEAL_LESSONS[lessonKey] || '',
+      required: true, // say yes or no before doing anything else (you can still check your finances and borrow)
       choices: [
         { id: 'buy', label: `Buy (${C().money(deal.cash)}${deal.cat === 'realestate' && deal.loan ? ' down' : ''})`, style: 'primary' },
-        { id: 'later', label: 'Decide later this turn' },
         { id: 'pass', label: 'Pass' }
       ]
     });
@@ -1044,7 +1045,6 @@
         return { ok: true, msg: c.outcome };
       }
       case 'deal': {
-        if (choice === 'later') return { ok: true, later: true };
         if (choice === 'pass') { c.outcome = 'Passed'; return { ok: true }; }
         const r = MMS.Deals.purchase(state, p, c.deal);
         if (r.ok) c.outcome = 'Bought ✔';

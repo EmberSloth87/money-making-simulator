@@ -122,11 +122,11 @@
     const r = MMS.Events.resolve(state, p, c, choice);
     if (!r.ok) return r;
     c.seen = true;
-    if (!r.later) c.resolved = true;
+    c.resolved = true;
     return done(state, r);
   }
 
-  /** Mark a card as viewed without deciding (deals can wait until the end of the turn). */
+  /** Mark a card as viewed without deciding (optional offers can wait until the end of the turn). */
   function markSeen(state, cardId) {
     const c = findCard(state, cardId);
     if (c) c.seen = true;
@@ -329,6 +329,10 @@
     if (!h || h.shares <= 0) return fail(`You don't own any ${s.ticker}.`);
     if (!(shares >= 1)) return fail('Enter how many shares to sell.');
     if (shares > h.shares) return fail(`You only own ${h.shares.toLocaleString('en-US')} shares.`);
+    const locked = MMS.Options ? MMS.Options.lockedShares(p, secId) : 0;
+    if (shares > h.shares - locked) {
+      return fail(`${locked.toLocaleString('en-US')} of your ${s.ticker} shares back covered calls you sold, so you can sell at most ${Math.max(0, h.shares - locked).toLocaleString('en-US')}. Buy back the calls (Options tab) to free them.`);
+    }
     const proceeds = C.cents(shares * s.price);
     const basis = C.cents(h.costBasis * shares / h.shares);
     const gain = proceeds - basis;
@@ -468,6 +472,16 @@
   function sellOption(state, optionId) {
     const bad = requireTurn(state); if (bad) return bad;
     return done(state, MMS.Options.sellOption(state, current(state), optionId));
+  }
+
+  function writeOption(state, secId, kind, strike, months, contracts) {
+    const bad = requireTurn(state); if (bad) return bad;
+    return done(state, MMS.Options.writeOption(state, current(state), secId, kind, strike, months, contracts));
+  }
+
+  function buyBackOption(state, id) {
+    const bad = requireTurn(state); if (bad) return bad;
+    return done(state, MMS.Options.buyBackOption(state, current(state), id));
   }
 
   function shortSell(state, secId, shares) {
@@ -679,6 +693,9 @@
     if (m.sentiment == null) { m.sentiment = 50; m.froth = 0; }
     if (!Array.isArray(m.sentimentHistory)) m.sentimentHistory = [];
     for (const id in m.securities) if (m.securities[id].sent == null) m.securities[id].sent = MMS.Market.sentExposure(m.securities[id]);
+    MMS.Market.ensureValuation(s);
+    // Deals used to be optional ("decide later"); now every deal needs a yes or no.
+    if (s.turn) for (const c of s.turn.cards) if (c.kind === 'deal') { c.required = true; c.choices = c.choices.filter((ch) => ch.id !== 'later'); }
     s.version = SAVE_VERSION;
     return s;
   }
@@ -687,7 +704,7 @@
     createGame, beginTurn, resolveCard, markSeen, canEndTurn, endTurn, claimFreedom, continueGame,
     isBot, humans, activeHumans, playBotTurn, runBots, finishGame,
     buyStock, sellStock, payDebt, payAssetLoan, borrow, sellAsset, downshift, downshiftInfo,
-    openCD, breakCD, buyOption, sellOption, shortSell, coverShort, sellHome, buyHome, cancelClub, proposeTrade, answerTrade, MAX_BOT_OFFERS,
+    openCD, breakCD, buyOption, sellOption, writeOption, buyBackOption, shortSell, coverShort, sellHome, buyHome, cancelClub, proposeTrade, answerTrade, MAX_BOT_OFFERS,
     coachTips, standings, activePlayers, checkFreedom, serialize, deserialize, interestLeft
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = MMS;

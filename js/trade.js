@@ -47,9 +47,11 @@
     for (const id of Object.keys(p.holdings)) {
       const h = p.holdings[id];
       const sec = state.market.securities[id];
-      if (!sec || sec.delisted || !(h.shares > 0)) continue;
-      out.push({ kind: 'stock', id, icon: sec.icon, name: `${sec.ticker} · ${sec.name}`, ticker: sec.ticker, maxShares: h.shares, price: sec.price, divPerShare: sec.div,
-        value: h.shares * sec.price, loan: 0, equity: h.shares * sec.price, cashflow: h.shares * sec.div, note: `${h.shares.toLocaleString('en-US')} shares` });
+      const free = MMS.Options ? MMS.Options.freeShares(p, id) : h.shares; // shares backing covered calls stay put
+      if (!sec || sec.delisted || !(free > 0)) continue;
+      out.push({ kind: 'stock', id, icon: sec.icon, name: `${sec.ticker} · ${sec.name}`, ticker: sec.ticker, maxShares: free, price: sec.price, divPerShare: sec.div,
+        value: free * sec.price, loan: 0, equity: free * sec.price, cashflow: free * sec.div,
+        note: `${free.toLocaleString('en-US')} shares${free < h.shares ? ` (+${(h.shares - free).toLocaleString('en-US')} backing covered calls)` : ''}` });
     }
     return out;
   }

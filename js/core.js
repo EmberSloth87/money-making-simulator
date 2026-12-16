@@ -325,7 +325,8 @@
     const cdValue = Sv ? Sv.cdsValue(p) : 0;
     const debtBalance = sum(p.debts, (d) => d.balance);
     const home = homeValue(state, p);
-    const optionsValue = O ? sum(p.options || [], (o) => O.optionValue(state, o)) : 0;
+    // Options you bought are assets; options you sold are owed, so they count against you.
+    const optionsValue = O ? sum(p.options || [], (o) => O.optionValue(state, o)) - O.writtenValue(state, p) : 0;
     const shortCollateral = O ? O.shortCollateral(p) : 0;
     const shortLiability = O ? O.shortLiability(state, p) : 0;
     const assets = p.cash + cdValue + sv + propValue + bizValue + notesValue + collValue + home + optionsValue + shortCollateral;
@@ -456,7 +457,7 @@
       { label: 'Lending notes', amount: s.notesValue },
       { label: 'Collectibles', amount: s.collValue },
       { label: 'Your home', amount: s.home },
-      { label: 'Options & short-sale deposits', amount: optionsNet }
+      { label: 'Options (net of options sold) & collateral', amount: optionsNet }
     ].filter((a) => Math.abs(a.amount) >= 0.5 || a.label === 'Cash');
     const liabilities = [
       { label: 'Home mortgage', amount: homeLoan ? homeLoan.balance : 0 },
@@ -510,6 +511,7 @@
     if (!p.network) p.network = { club: null, conferenceTurns: 0, conferences: 0 };
     p.founder = Object.assign(newFounder(), p.founder);
     if (!Array.isArray(p.options)) p.options = [];
+    if (!Array.isArray(p.written)) p.written = [];
     if (!p.shorts) p.shorts = {};
     if (!Array.isArray(p.cds)) p.cds = [];
     if (p.childShare == null) p.childShare = 1;
@@ -569,6 +571,7 @@
       debts: [],
       holdings: {},
       options: [],
+      written: [],
       shorts: {},
       properties: [],
       businesses: [],
@@ -948,6 +951,8 @@
       const marginCash = cents(p.cash - cashBefore); // forced buy-backs settle straight from collateral
       if (marginCash) lines.push({ label: 'Margin call (forced buy-back)', amount: marginCash });
       add('Options expiring', st.optionCash);
+      add('Covered calls exercised (shares sold at the strike)', st.calledAway);
+      add('Put collateral returned', st.collateralBack);
       add('Short positions (fees & dividends)', -st.carry);
       popups.push(...st.popups);
     }
